@@ -1,0 +1,229 @@
+"""Command-line dispatcher for `principal`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from memory.core import CoreMemoryManager
+from memory.secrets import SecretRefusedError
+from memory.store import VALID_CATEGORIES, MemoryStore
+from tools.budgets import measure_token_report
+from tools.handoff import build_handoff
+from tools.installer import Installer
+from tools.repomap import generate_repomap
+from tools.trim_run import run_trimmed
+
+
+def _default_repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="principal",
+        description="Principal Engineer: cross-agent discipline, memory, and context kit.",
+    )
+    parser.add_argument("--data-dir", default=None, help="Override ~/.principal data directory.")
+    parser.add_argument("--project-dir", default=None, help="Override project root directory.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    for cmd_name in ("install", "update"):
+        p = sub.add_parser(cmd_name, help=f"{cmd_name.capitalize()} features into detected agents.")
+        p.add_argument("--dry-run", action="store_true", help="Preview changes without writing.")
+        p.add_argument("--scope", choices=["global", "project"], default=None)
+        p.add_argument("--config", default=None, help="Path to custom config JSON.")
+
+    p_un = sub.add_parser("uninstall", help="Revert installed Principal Engineer files.")
+    p_un.add_argument("--dry-run", action="store_true")
+    p_un.add_argument("--scope", choices=["global", "project"], default=None)
+
+    p_st = sub.add_parser("status", help="Show per-agent install status, drift, and runtime health.")
+    p_st.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    p_mem = sub.add_parser("mem", help="Query or modify the shared local memory store.")
+    mem_sub = p_mem.add_subparsers(dest="mem_cmd", required=True)
+
+    p_ms = mem_sub.add_parser("search", help="Search memory.")
+    p_ms.add_argument("query")
+    p_ms.add_argument("--project", default=None)
+    p_ms.add_argument("--category", choices=list(VALID_CATEGORIES), default=None)
+    p_ms.add_argument("--limit", type=int, default=5)
+
+    p_ma = mem_sub.add_parser("add", help="Add or update a memory entry.")
+    p_ma.add_argument("title")
+    p_ma.add_argument("body")
+    p_ma.add_argument("--category", choices=list(VALID_CATEGORIES), default="fact")
+    p_ma.add_argument("--project", default="_global")
+    p_ma.add_argument("--tags", default="")
+
+    p_msup = mem_sub.add_parser("supersede", help="Supersede an outdated entry.")
+    p_msup.add_argument("old_id")
+    p_msup.add_argument("title")
+    p_msup.add_argument("body")
+    p_msup.add_argument("--reason", default="")
+
+    p_mc = mem_sub.add_parser("core", help="Show or add core memory lines.")
+    p_mc.add_argument("--project", default="_global")
+    p_mc.add_argument("--add", default=None, help="Append a line to core memory.")
+
+    mem_sub.add_parser("stats", help="Show SQLite memory statistics.")
+
+    p_ho = sub.add_parser("handoff", help="Overwrite .principal/plan/handoff.md.")
+    p_ho.add_argument("--update", action="store_true", help="Refresh handoff file.")
+    p_ho.add_argument("--next", dest="next_step", default="")
+    p_ho.add_argument("--traps", default="")
+
+    p_rm = sub.add_parser("repomap", help="Generate offline repository symbol map.")
+    p_rm.add_argument("--output", default=None)
+    p_rm.add_argument("--max-lines", type=int, default=150)
+
+    p_run = sub.add_parser("run", help="Run a command and print trimmed failure/tail output.")
+    p_run.add_argument("cmd", nargs=argparse.REMAINDER, help="Command after `--`.")
+
+    p_bd = sub.add_parser("budgets", help="Report and verify token & line-count budgets.")
+    p_bd.add_argument("--json", action="store_true")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    repo_root = _default_repo_root()
+    project_dir = Path(args.project_dir).resolve() if args.project_dir else Path.cwd().resolve()
+    data_dir = Path(args.data_dir).resolve() if args.data_dir else (Path.home() / ".principal").resolve()
+
+    if args.command in ("install", "update"):
+        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
+        res = inst.install(scope=args.scope, dry_run=args.dry_run, config_path=args.config)
+        prefix = "[DRY-RUN] " if res["dry_run"] else ""
+        print(f"{prefix}Scope: {res['scope']}")
+        print(f"{prefix}Installed agents: {', '.join(res['installed_agents']) or 'none'}")
+        if res["skipped_agents"]:
+            print(f"{prefix}Skipped: {', '.join(res['skipped_agents'])}")
+        for ch in res["changes"]:
+            print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
+        for note in res["notes"]:
+            print(f"  Note: {note}")
+        return 0
+
+    if args.command == "uninstall":
+        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
+        res = inst.uninstall(scope=args.scope, dry_run=args.dry_run)
+        prefix = "[DRY-RUN] " if res["dry_run"] else ""
+        print(f"{prefix}Uninstall scope: {res['scope']}")
+        for ch in res["changes"]:
+            print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
+        return 0
+
+    if args.command == "status":
+        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
+        st = inst.status()
+        if args.json:
+            print(json.dumps(st, indent=2))
+            return 0
+        print(f"Scope: {st['scope']} | Data dir: {st['data_dir']}")
+        print(
+            f"Python: {st['python_executable']} "
+            f"({'OK: ' + st['python_detail'] if st['python_ok'] else 'BROKEN: ' + st['python_detail']})"
+        )
+        if st["python_is_venv"]:
+            print("  Warning: Python points to a virtualenv; run `principal update` from base Python.")
+        if st["fts5_enabled"] is False:
+            print("  Notice: SQLite FTS5 unavailable; using LIKE fallback search.")
+        for name, info in st["agents"].items():
+            state = "installed" if info["installed"] else ("detected (not installed)" if info["detected"] else "absent")
+            print(f"  - {name}: {state} | {info['enforcement_mode']} | {info['tested_version']}")
+        if st["drift_files"]:
+            print("Drift detected (modified outside installer):")
+            for f in st["drift_files"]:
+                print(f"  * {f}")
+        return 0 if st["python_ok"] else 1
+
+    if args.command == "mem":
+        store = MemoryStore(data_dir / "memory.db")
+        core = CoreMemoryManager(data_dir)
+        try:
+            if args.mem_cmd == "search":
+                rows = store.search(
+                    args.query, project=args.project, category=args.category, limit=args.limit
+                )
+                print(json.dumps(rows, indent=2, ensure_ascii=False))
+                return 0
+            if args.mem_cmd == "add":
+                res = store.add(
+                    args.title, args.body, category=args.category, project=args.project, tags=args.tags
+                )
+                print(json.dumps(res, ensure_ascii=False))
+                return 0
+            if args.mem_cmd == "supersede":
+                res = store.supersede(args.old_id, args.title, args.body, reason=args.reason)
+                print(json.dumps(res, ensure_ascii=False))
+                return 0
+            if args.mem_cmd == "core":
+                if args.add:
+                    lines = core.add_line(args.add, project=args.project)
+                    print(f"Added. Lines ({len(lines)}):")
+                print(core.show_core(args.project))
+                return 0
+            if args.mem_cmd == "stats":
+                print(json.dumps(store.stats(), indent=2, ensure_ascii=False))
+                return 0
+        except (SecretRefusedError, ValueError, KeyError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    if args.command == "handoff":
+        store = MemoryStore(data_dir / "memory.db")
+        out_path = build_handoff(
+            project_dir, store=store, next_step=args.next_step, traps=args.traps
+        )
+        print(f"Updated {out_path}")
+        return 0
+
+    if args.command == "repomap":
+        out = generate_repomap(project_dir, output_path=args.output, max_lines=args.max_lines)
+        if args.output:
+            print(f"Wrote repo map to {args.output}")
+        else:
+            sys.stdout.write(out)
+        return 0
+
+    if args.command == "run":
+        cmd = [c for c in args.cmd if c != "--"] if args.cmd[:1] == ["--"] else list(args.cmd)
+        if not cmd:
+            print("Usage: principal run -- <command...>", file=sys.stderr)
+            return 2
+        code, trimmed, _log = run_trimmed(cmd, log_dir=project_dir / ".principal" / "logs", cwd=project_dir)
+        sys.stdout.write(trimmed)
+        return code
+
+    if args.command == "budgets":
+        report = measure_token_report(repo_root, data_dir=data_dir, project_dir=project_dir)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            m = report["metrics"]
+            print(f"Budgets passed: {report['passed']}")
+            print(
+                f"  always_on_tokens:     {m['always_on_tokens']} / {m['always_on_limit']}\n"
+                f"  session_start_tokens: {m['session_start_tokens']}\n"
+                f"  mcp_schema_tokens:    {m['mcp_schema_tokens']}\n"
+                f"  sample_search_tokens: {m['sample_search_tokens']} / {m['search_result_limit']}\n"
+                f"  skill_lines:          {m['skill_lines']}\n"
+                f"  index_lines:          {m['index_lines']}\n"
+                f"  handoff_lines:        {m['handoff_lines']}"
+            )
+            for fail in report["failures"]:
+                print(f"  FAIL: {fail}")
+        return 0 if report["passed"] else 1
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

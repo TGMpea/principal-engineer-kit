@@ -1,0 +1,477 @@
+"""Idempotent, reversible, cross-platform installer and drift detector."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from adapters import ALL_ADAPTERS
+from adapters.base import CommandOperation, FileOperation
+from memory.store import MemoryStore
+from tools.file_ops import (
+    atomic_write_text,
+    check_python_executable,
+    extract_marked_block,
+    is_venv_python,
+    normalize_lf,
+    remove_json_keys,
+    remove_marked_block,
+    render_json_with_keys,
+    sha256_text,
+    upsert_marked_block,
+)
+
+MANAGED_TAG = "principal-engineer"
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _merge_hook_arrays(existing_text: str, new_hooks: dict[str, Any]) -> str:
+    """Merge Principal Engineer hook entries cleanly into Claude Code settings.json."""
+    data = json.loads(existing_text) if existing_text.strip() else {}
+    if not isinstance(data, dict):
+        raise ValueError("settings.json root must be a JSON object.")
+    hooks_section = dict(data.get("hooks") or {})
+
+    for event_name, incoming_list in new_hooks.items():
+        current_list = list(hooks_section.get(event_name) or [])
+        preserved = [
+            entry
+            for entry in current_list
+            if not (isinstance(entry, dict) and entry.get("_managed_by") == MANAGED_TAG)
+        ]
+        hooks_section[event_name] = preserved + list(incoming_list)
+
+    data["hooks"] = hooks_section
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _remove_managed_hooks(existing_text: str) -> str:
+    """Remove only `_managed_by == principal-engineer` entries from settings.json."""
+    if not existing_text.strip():
+        return "{}\n"
+    data = json.loads(existing_text)
+    if not isinstance(data, dict):
+        return existing_text
+    hooks_section = data.get("hooks")
+    if isinstance(hooks_section, dict):
+        cleaned_hooks: dict[str, Any] = {}
+        for event_name, entries in hooks_section.items():
+            if not isinstance(entries, list):
+                cleaned_hooks[event_name] = entries
+                continue
+            kept = [
+                e
+                for e in entries
+                if not (isinstance(e, dict) and e.get("_managed_by") == MANAGED_TAG)
+            ]
+            if kept:
+                cleaned_hooks[event_name] = kept
+        if cleaned_hooks:
+            data["hooks"] = cleaned_hooks
+        else:
+            data.pop("hooks", None)
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+class Installer:
+    """Applies, inspects, and reverts Principal Engineer across detected agents."""
+
+    def __init__(
+        self,
+        repo_root: str | Path,
+        data_dir: str | Path | None = None,
+        home_dir: str | Path | None = None,
+        project_dir: str | Path | None = None,
+        env: Mapping[str, str] | None = None,
+        python_exe: str | None = None,
+    ) -> None:
+        self.repo_root = Path(repo_root).resolve()
+        self.home_dir = Path(home_dir).resolve() if home_dir else Path.home().resolve()
+        self.project_dir = Path(project_dir).resolve() if project_dir else Path.cwd().resolve()
+        self.data_dir = (
+            Path(data_dir).resolve() if data_dir else (self.home_dir / ".principal").resolve()
+        )
+        self.env = env
+        self.python_exe = python_exe or sys.executable
+        self.manifest_path = self.data_dir / "manifest.json"
+        self.backups_dir = self.data_dir / "backups"
+
+    def load_config(self, config_path: str | Path | None = None) -> dict[str, Any]:
+        """Load user config or fall back to repository `config.example.json`."""
+        candidates: list[Path] = []
+        if config_path:
+            candidates.append(Path(config_path))
+        candidates.append(self.data_dir / "config.json")
+        candidates.append(self.repo_root / "config.example.json")
+
+        for path in candidates:
+            if path.exists():
+                return json.loads(path.read_text(encoding="utf-8"))
+        raise FileNotFoundError("No configuration file or config.example.json found.")
+
+    def load_manifest(self) -> dict[str, Any]:
+        """Load manifest tracking owned paths, hashes, and reference counts."""
+        if not self.manifest_path.exists():
+            return {"version": 1, "files": {}, "agents": {}}
+        return json.loads(self.manifest_path.read_text(encoding="utf-8"))
+
+    def _save_manifest(self, manifest: dict[str, Any]) -> None:
+        atomic_write_text(
+            self.manifest_path,
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        )
+
+    def _backup_once(self, target: Path, manifest: dict[str, Any]) -> str | None:
+        key = str(target)
+        existing_entry = manifest["files"].get(key)
+        if existing_entry and existing_entry.get("backup_path"):
+            return existing_entry["backup_path"]
+        if not target.exists():
+            return None
+        digest = sha256_text(key)[:12]
+        backup_file = self.backups_dir / f"{digest}-{target.name}.bak"
+        backup_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, backup_file)
+        return str(backup_file)
+
+    @staticmethod
+    def _compute_install_text(op: FileOperation, current_text: str) -> str:
+        if op.kind == "copy_file":
+            return normalize_lf(op.content)
+        if op.kind == "marked_block":
+            return upsert_marked_block(
+                current_text, op.block_id, op.content, style=op.marker_style
+            )
+        if op.kind == "json_merge":
+            if op.json_section == "hooks":
+                return _merge_hook_arrays(current_text, op.json_items)
+            return render_json_with_keys(current_text, op.json_section, op.json_items)
+        raise ValueError(f"Unsupported install FileOperation kind: {op.kind}")
+
+    @staticmethod
+    def _compute_uninstall_text(op: FileOperation, current_text: str) -> str:
+        if op.kind == "remove_block":
+            return remove_marked_block(current_text, op.block_id, style=op.marker_style)
+        if op.kind == "remove_json":
+            if op.json_remove_prefix.startswith("_managed_by:"):
+                return _remove_managed_hooks(current_text)
+            return remove_json_keys(current_text, op.json_section, op.json_remove_prefix)
+        raise ValueError(f"Unsupported uninstall FileOperation kind: {op.kind}")
+
+    @staticmethod
+    def _managed_fragment_hash(op: FileOperation, full_text: str) -> str:
+        if op.kind == "marked_block":
+            block = extract_marked_block(full_text, op.block_id, style=op.marker_style) or ""
+            return sha256_text(block)
+        if op.kind == "json_merge":
+            return sha256_text(json.dumps(op.json_items, sort_keys=True))
+        return sha256_text(full_text)
+
+    def _run_command_op(self, cmd_op: CommandOperation, dry_run: bool) -> tuple[bool, str]:
+        if dry_run:
+            return True, f"[dry-run] command: {' '.join(cmd_op.args)}"
+        try:
+            res = subprocess.run(
+                list(cmd_op.args),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                shell=False,
+                check=False,
+            )
+            if res.returncode == 0:
+                return True, f"Executed: {cmd_op.description}"
+        except OSError:
+            pass
+        return False, f"CLI fallback triggered for: {cmd_op.description}"
+
+    def install(
+        self,
+        config: dict[str, Any] | None = None,
+        scope: str | None = None,
+        dry_run: bool = False,
+        config_path: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Install or update enabled features for all detected and enabled agents."""
+        cfg = config if config is not None else self.load_config(config_path)
+        effective_scope = scope or cfg.get("scope", "global")
+        manifest = self.load_manifest()
+        changes: list[dict[str, str]] = []
+        skipped_agents: list[str] = []
+        installed_agents: list[str] = []
+        notes: list[str] = []
+
+        if is_venv_python(self.python_exe):
+            notes.append(
+                f"Warning: running from a virtual environment ({self.python_exe}). "
+                "Prefer base system Python so hooks survive virtualenv deletion."
+            )
+
+        agents_cfg = cfg.get("agents", {})
+        for agent_name, adapter in ALL_ADAPTERS.items():
+            agent_entry = agents_cfg.get(agent_name, {})
+            if not agent_entry.get("enabled", False):
+                skipped_agents.append(f"{agent_name} (disabled in config)")
+                continue
+
+            status = adapter.detect(self.home_dir, self.project_dir, self.env)
+            if not status.present:
+                skipped_agents.append(f"{agent_name} (not detected)")
+                continue
+
+            enabled_features = list(agent_entry.get("features") or [])
+            plan = adapter.plan_install(
+                repo_root=self.repo_root,
+                data_dir=self.data_dir,
+                home_dir=self.home_dir,
+                project_dir=self.project_dir,
+                scope=effective_scope,
+                enabled_features=enabled_features,
+                python_exe=self.python_exe,
+                env=self.env,
+            )
+            notes.extend(plan.notes)
+
+            file_ops = list(plan.file_ops)
+            for cmd_op in plan.command_ops:
+                ok, msg = self._run_command_op(cmd_op, dry_run=dry_run)
+                changes.append({"agent": agent_name, "action": "command", "target": msg})
+                if not ok and cmd_op.fallback_file_op is not None:
+                    file_ops.append(cmd_op.fallback_file_op)
+
+            for op in file_ops:
+                # Re-read target immediately before computing diff/writing (race safety).
+                existed = op.path.exists()
+                current_text = (
+                    normalize_lf(op.path.read_text(encoding="utf-8")) if existed else ""
+                )
+                new_text = self._compute_install_text(op, current_text)
+
+                key = str(op.path)
+                needs_write = (not existed) or (current_text != new_text)
+
+                if needs_write:
+                    changes.append(
+                        {
+                            "agent": agent_name,
+                            "action": "create" if not existed else "update",
+                            "target": key,
+                            "description": op.description,
+                        }
+                    )
+                    if not dry_run:
+                        backup_path = self._backup_once(op.path, manifest) if existed else None
+                        atomic_write_text(op.path, new_text)
+                        entry = manifest["files"].get(
+                            key,
+                            {
+                                "existed_before": existed,
+                                "backup_path": backup_path,
+                                "owners": [],
+                            },
+                        )
+                        owners = sorted(set(entry.get("owners", []) + [agent_name]))
+                        manifest["files"][key] = {
+                            "existed_before": entry["existed_before"],
+                            "backup_path": entry.get("backup_path"),
+                            "kind": op.kind,
+                            "block_id": op.block_id,
+                            "marker_style": op.marker_style,
+                            "json_section": op.json_section,
+                            "owners": owners,
+                            "full_sha256": sha256_text(new_text),
+                            "fragment_sha256": self._managed_fragment_hash(op, new_text),
+                        }
+                elif not dry_run and key in manifest["files"]:
+                    owners = sorted(set(manifest["files"][key].get("owners", []) + [agent_name]))
+                    manifest["files"][key]["owners"] = owners
+
+            installed_agents.append(agent_name)
+            if not dry_run:
+                manifest["agents"][agent_name] = {
+                    "scope": effective_scope,
+                    "enforcement_mode": adapter.enforcement_mode,
+                    "features": enabled_features,
+                    "updated_at": _utc_iso(),
+                }
+
+        if not dry_run:
+            manifest["scope"] = effective_scope
+            manifest["python_executable"] = self.python_exe
+            manifest["updated_at"] = _utc_iso()
+            self._save_manifest(manifest)
+
+            if not (self.data_dir / "config.json").exists():
+                atomic_write_text(
+                    self.data_dir / "config.json",
+                    json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
+                )
+            MemoryStore(self.data_dir / "memory.db")
+
+        return {
+            "dry_run": dry_run,
+            "scope": effective_scope,
+            "installed_agents": installed_agents,
+            "skipped_agents": skipped_agents,
+            "changes": changes,
+            "notes": notes,
+        }
+
+    def uninstall(
+        self,
+        scope: str | None = None,
+        dry_run: bool = False,
+        agents: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Revert Principal Engineer changes cleanly using reference-counted manifest."""
+        manifest = self.load_manifest()
+        effective_scope = scope or manifest.get("scope", "global")
+        target_agents = agents or list(ALL_ADAPTERS.keys())
+        changes: list[dict[str, str]] = []
+
+        for agent_name in target_agents:
+            adapter = ALL_ADAPTERS.get(agent_name)
+            if adapter is None:
+                continue
+            plan = adapter.plan_uninstall(
+                home_dir=self.home_dir,
+                project_dir=self.project_dir,
+                scope=effective_scope,
+                env=self.env,
+            )
+
+            for cmd_op in plan.command_ops:
+                ok, msg = self._run_command_op(cmd_op, dry_run=dry_run)
+                changes.append({"agent": agent_name, "action": "command", "target": msg})
+                if not ok and cmd_op.fallback_file_op is not None:
+                    plan.file_ops.append(cmd_op.fallback_file_op)
+
+            for op in plan.file_ops:
+                key = str(op.path)
+                entry = manifest["files"].get(key)
+                if entry is not None:
+                    owners = [o for o in entry.get("owners", []) if o != agent_name]
+                    if owners:
+                        # Another installed agent still references this shared path.
+                        if not dry_run:
+                            entry["owners"] = owners
+                        changes.append(
+                            {
+                                "agent": agent_name,
+                                "action": "keep_shared",
+                                "target": key,
+                                "description": f"Still required by {owners}",
+                            }
+                        )
+                        continue
+
+                if not op.path.exists():
+                    if not dry_run:
+                        manifest["files"].pop(key, None)
+                    continue
+
+                if op.kind == "remove_file":
+                    changes.append(
+                        {"agent": agent_name, "action": "delete", "target": key}
+                    )
+                    if not dry_run:
+                        op.path.unlink(missing_ok=True)
+                        manifest["files"].pop(key, None)
+                        self._prune_empty_parents(op.path.parent)
+                else:
+                    current_text = normalize_lf(op.path.read_text(encoding="utf-8"))
+                    cleaned_text = self._compute_uninstall_text(op, current_text)
+                    existed_before = entry.get("existed_before", True) if entry else True
+
+                    if not cleaned_text.strip() and not existed_before:
+                        changes.append(
+                            {"agent": agent_name, "action": "delete", "target": key}
+                        )
+                        if not dry_run:
+                            op.path.unlink(missing_ok=True)
+                            manifest["files"].pop(key, None)
+                            self._prune_empty_parents(op.path.parent)
+                    elif cleaned_text != current_text:
+                        changes.append(
+                            {"agent": agent_name, "action": "clean", "target": key}
+                        )
+                        if not dry_run:
+                            atomic_write_text(op.path, cleaned_text)
+                            manifest["files"].pop(key, None)
+
+            if not dry_run:
+                manifest["agents"].pop(agent_name, None)
+
+        if not dry_run:
+            manifest["updated_at"] = _utc_iso()
+            self._save_manifest(manifest)
+
+        return {"dry_run": dry_run, "scope": effective_scope, "changes": changes}
+
+    def _prune_empty_parents(self, directory: Path) -> None:
+        stop_at = {self.home_dir, self.project_dir, self.data_dir}
+        cur = directory
+        while cur not in stop_at and cur.parent != cur:
+            try:
+                cur.rmdir()
+                cur = cur.parent
+            except OSError:
+                break
+
+    def status(self) -> dict[str, Any]:
+        """Inspect detected agents, drift, Python runtime validity, and FTS5 support."""
+        manifest = self.load_manifest()
+        agent_reports: dict[str, Any] = {}
+        for name, adapter in ALL_ADAPTERS.items():
+            det = adapter.detect(self.home_dir, self.project_dir, self.env)
+            installed_meta = manifest.get("agents", {}).get(name)
+            agent_reports[name] = {
+                "detected": det.present,
+                "reason": det.reason,
+                "installed": installed_meta is not None,
+                "enforcement_mode": det.enforcement_mode,
+                "tested_version": det.tested_version,
+                "doc_verified_date": det.doc_verified_date,
+                "features": installed_meta.get("features", []) if installed_meta else [],
+            }
+
+        drift_files: list[str] = []
+        missing_files: list[str] = []
+        for path_str, entry in manifest.get("files", {}).items():
+            target = Path(path_str)
+            if not target.exists():
+                missing_files.append(path_str)
+                continue
+            current_hash = sha256_text(target.read_text(encoding="utf-8"))
+            if current_hash != entry.get("full_sha256"):
+                drift_files.append(path_str)
+
+        recorded_py = manifest.get("python_executable") or self.python_exe
+        py_ok, py_msg = check_python_executable(recorded_py)
+
+        db_path = self.data_dir / "memory.db"
+        fts5_ok = None
+        if db_path.exists():
+            fts5_ok = MemoryStore(db_path).fts5_enabled
+
+        return {
+            "scope": manifest.get("scope", "not installed"),
+            "data_dir": str(self.data_dir),
+            "python_executable": recorded_py,
+            "python_ok": py_ok,
+            "python_detail": py_msg,
+            "python_is_venv": is_venv_python(recorded_py),
+            "fts5_enabled": fts5_ok,
+            "agents": agent_reports,
+            "drift_files": drift_files,
+            "missing_files": missing_files,
+        }

@@ -1,0 +1,35 @@
+# Architecture Decisions Log
+
+Each decision is kept short (2–3 lines) with its rationale.
+
+## D001 — Single Runtime: Python 3.10+ (Standard Library Only)
+**Decision:** Use Python 3.10+ stdlib only (`sqlite3`, `http.server`, `html.parser`, `pathlib`, `json`, `unittest`) with zero third-party packages.
+**Reason:** One dependency-free runtime works identically across Windows, macOS, and Linux, avoids `node_modules` bloat, and verified `Python 3.15.2` + `SQLite 3.53.4` with `FTS5` locally.
+
+## D002 — Repository, Package, CLI, and Folder Naming + MIT License
+**Decision:** Repo & PyPI distribution name `principal-engineer`, CLI `principal`, per-project folder `.principal/` (gitignored), license **MIT**.
+**Reason:** `principal` is already taken on PyPI, whereas `principal-engineer` is available and matches the project goal clearly under a maximally permissive license.
+
+## D003 — Strictly Three v1 Agents
+**Decision:** Support only **Claude Code**, **Codex CLI**, and **Antigravity** in v1 (no generic extra adapters yet).
+**Reason:** Keeping v1 focused on the three primary targets prevents adapter sprawl while maintaining clean `BaseAdapter` boundaries for future community contributions.
+
+## D004 — Global-First Hybrid Default + Safe Test Order
+**Decision:** End-user `principal install` defaults to global setup (one command, zero friction across projects) while project plans/handoffs live in `.principal/`. Development and pre-approval tests run strictly in temp dirs and `--scope project --dry-run` first.
+**Reason:** Gives users minimal-click onboarding without risking accidental edits to live global configs during build/test.
+
+## D005 — Antigravity Native Plugin Bundle
+**Decision:** Package Antigravity rules, skills, hooks, and MCP config as an isolated native plugin (`plugins/principal-engineer/`) rather than merging into user-owned `hooks.json` / `mcp_config.json`.
+**Reason:** Built-in Antigravity plugin specs load `rules/AGENTS.md`, `skills/`, `hooks.json`, and `mcp_config.json` from one folder, making uninstall a single clean removal.
+
+## D006 — Custom Zero-Dependency SQLite + FTS5 MCP Server
+**Decision:** Build our own ~250-line stdio MCP server (`memory/mcp_server.py`) backed by one `~/.principal/memory.db` with `project`/`_global` tags, 4 tiny tools, secret refusal, and `setup_fact` priority.
+**Reason:** Existing OSS memory candidates lack Antigravity verification and Windows guarantees; a tiny stdlib server guarantees 3-OS parity, ~300-token schema overhead, and 30-day/500-row `auto_capture` TTL pruning.
+
+## D007 — Safe Config Edits & Runtime Path Staleness Checks
+**Decision:** Prefer `claude mcp add`/`remove` over editing `~/.claude.json` directly; for any direct JSON/TOML write, re-read immediately and commit atomically (`temp + os.replace`). Store resolved `sys.executable` and validate it in `principal status`.
+**Reason:** Prevents race-condition clobbering on `~/.claude.json` and catches broken/moved Python paths cleanly instead of failing silently in hooks.
+
+## D008 — M2 Enforcement Guardrails & Deferred M3 Provider
+**Decision:** Feasibility Gate ships with 3 selectable levels (`Occasionally`, `Usually [Recommended]`, `Always`); `patterns` check starts warn-only in M2 `Stop` hooks; M3 web search provider decision is deferred until right before M3; M5 Design Variety is deferred to a post-M4 plan.
+**Reason:** Avoids false-positive `Stop` blocks in M2 and keeps M1/M2 100% offline.

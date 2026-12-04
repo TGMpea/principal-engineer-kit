@@ -1,0 +1,181 @@
+"""OpenAI Codex CLI adapter (`AGENTS.md`, `.agents/skills/`, `config.toml` MCP)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Mapping
+
+from adapters.base import (
+    AdapterStatus,
+    BaseAdapter,
+    FileOperation,
+    InstallPlan,
+    selected_skill_dirs,
+)
+
+
+def _toml_string(val: str) -> str:
+    return json.dumps(val)
+
+
+class CodexAdapter(BaseAdapter):
+    """Adapter for OpenAI Codex CLI."""
+
+    name = "codex"
+    tested_version = "codex-cli 0.166.0"
+    doc_verified_date = "2026-12-04"
+    enforcement_mode = "Advisory"
+
+    def _global_config_root(
+        self, home_dir: Path, env: Mapping[str, str] | None = None
+    ) -> Path:
+        override = self._env_path(env, "CODEX_HOME")
+        if override is not None:
+            return override
+        return home_dir / ".codex"
+
+    def detect(
+        self,
+        home_dir: Path,
+        project_dir: Path,
+        env: Mapping[str, str] | None = None,
+    ) -> AdapterStatus:
+        global_root = self._global_config_root(home_dir, env)
+        has_cli = shutil.which("codex") is not None
+        present = global_root.exists() or (project_dir / ".codex").exists() or has_cli
+        reason = (
+            f"Found config at {global_root}"
+            if global_root.exists()
+            else ("Found `codex` CLI" if has_cli else "Not detected on machine")
+        )
+        return AdapterStatus(
+            name=self.name,
+            present=present,
+            reason=reason,
+            tested_version=self.tested_version,
+            doc_verified_date=self.doc_verified_date,
+            enforcement_mode=self.enforcement_mode,
+            config_root=global_root,
+        )
+
+    def _base_dirs(
+        self, home_dir: Path, project_dir: Path, scope: str, env: Mapping[str, str] | None
+    ) -> tuple[Path, Path, Path]:
+        if scope == "project":
+            cfg_dir = project_dir / ".codex"
+            rules_file = project_dir / "AGENTS.md"
+            skills_root = project_dir / ".agents" / "skills"
+        else:
+            cfg_dir = self._global_config_root(home_dir, env)
+            rules_file = cfg_dir / "AGENTS.md"
+            skills_root = home_dir / ".agents" / "skills"
+        return cfg_dir, rules_file, skills_root
+
+    def plan_install(
+        self,
+        *,
+        repo_root: Path,
+        data_dir: Path,
+        home_dir: Path,
+        project_dir: Path,
+        scope: str,
+        enabled_features: list[str],
+        python_exe: str,
+        env: Mapping[str, str] | None = None,
+    ) -> InstallPlan:
+        cfg_dir, rules_file, skills_root = self._base_dirs(home_dir, project_dir, scope, env)
+        snippet_text = (
+            repo_root / "features" / "core-bootstrap" / "AGENTS.snippet.md"
+        ).read_text(encoding="utf-8")
+        mcp_server = repo_root / "memory" / "mcp_server.py"
+
+        plan = InstallPlan(agent=self.name)
+        plan.file_ops.append(
+            FileOperation(
+                path=rules_file,
+                kind="marked_block",
+                content=snippet_text,
+                block_id="core",
+                marker_style="md",
+                description="Upsert core bootstrap block in Codex AGENTS.md",
+            )
+        )
+
+        for skill_name, skill_src in selected_skill_dirs(repo_root, enabled_features):
+            plan.file_ops.append(
+                FileOperation(
+                    path=skills_root / skill_name / "SKILL.md",
+                    kind="copy_file",
+                    content=skill_src.read_text(encoding="utf-8"),
+                    description=f"Install Codex skill {skill_name}",
+                )
+            )
+
+        if "memory" in enabled_features:
+            args_toml = ", ".join(
+                [
+                    _toml_string(str(mcp_server)),
+                    _toml_string("--data-dir"),
+                    _toml_string(str(data_dir)),
+                ]
+            )
+            toml_block = (
+                "[mcp_servers.principal_memory]\n"
+                f"command = {_toml_string(python_exe)}\n"
+                f"args = [{args_toml}]\n"
+            )
+            plan.file_ops.append(
+                FileOperation(
+                    path=cfg_dir / "config.toml",
+                    kind="marked_block",
+                    content=toml_block,
+                    block_id="mcp_memory",
+                    marker_style="toml",
+                    description="Register principal_memory MCP server in Codex config.toml",
+                )
+            )
+
+        plan.notes.append(
+            "Codex enforcement is labeled Advisory until Stop-hook blocking is live-verified."
+        )
+        return plan
+
+    def plan_uninstall(
+        self,
+        *,
+        home_dir: Path,
+        project_dir: Path,
+        scope: str,
+        env: Mapping[str, str] | None = None,
+    ) -> InstallPlan:
+        cfg_dir, rules_file, skills_root = self._base_dirs(home_dir, project_dir, scope, env)
+        plan = InstallPlan(agent=self.name)
+        plan.file_ops.append(
+            FileOperation(
+                path=rules_file,
+                kind="remove_block",
+                block_id="core",
+                marker_style="md",
+                description="Remove Principal Engineer block from Codex AGENTS.md",
+            )
+        )
+        for skill_name in ("principal-memory", "principal-plan-persistence"):
+            plan.file_ops.append(
+                FileOperation(
+                    path=skills_root / skill_name / "SKILL.md",
+                    kind="remove_file",
+                    description=f"Remove Codex skill {skill_name}",
+                )
+            )
+        plan.file_ops.append(
+            FileOperation(
+                path=cfg_dir / "config.toml",
+                kind="remove_block",
+                block_id="mcp_memory",
+                marker_style="toml",
+                description="Remove principal_memory block from Codex config.toml",
+            )
+        )
+        return plan

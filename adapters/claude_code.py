@@ -1,0 +1,279 @@
+"""Claude Code adapter (`CLAUDE.md`, skills, `settings.json` hooks, MCP CLI/JSON)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Mapping
+
+from adapters.base import (
+    AdapterStatus,
+    BaseAdapter,
+    CommandOperation,
+    FileOperation,
+    InstallPlan,
+    build_hook_command,
+    selected_skill_dirs,
+)
+
+MCP_SERVER_NAME = "principal-memory"
+
+
+class ClaudeCodeAdapter(BaseAdapter):
+    """Adapter for Anthropic Claude Code CLI."""
+
+    name = "claude-code"
+    tested_version = "Claude Code 2.1.x"
+    doc_verified_date = "2026-12-04"
+    enforcement_mode = "Hook-enforced"
+
+    def _global_config_root(
+        self, home_dir: Path, env: Mapping[str, str] | None = None
+    ) -> Path:
+        override = self._env_path(env, "CLAUDE_CONFIG_DIR")
+        if override is not None:
+            return override
+        return home_dir / ".claude"
+
+    def detect(
+        self,
+        home_dir: Path,
+        project_dir: Path,
+        env: Mapping[str, str] | None = None,
+    ) -> AdapterStatus:
+        global_root = self._global_config_root(home_dir, env)
+        has_cli = shutil.which("claude") is not None
+        present = global_root.exists() or (project_dir / ".claude").exists() or has_cli
+        reason = (
+            f"Found config at {global_root}"
+            if global_root.exists()
+            else ("Found `claude` CLI" if has_cli else "Not detected on machine")
+        )
+        return AdapterStatus(
+            name=self.name,
+            present=present,
+            reason=reason,
+            tested_version=self.tested_version,
+            doc_verified_date=self.doc_verified_date,
+            enforcement_mode=self.enforcement_mode,
+            config_root=global_root,
+        )
+
+    def _base_dirs(
+        self, home_dir: Path, project_dir: Path, scope: str, env: Mapping[str, str] | None
+    ) -> tuple[Path, Path, Path]:
+        if scope == "project":
+            cfg_dir = project_dir / ".claude"
+            rules_file = project_dir / "CLAUDE.md"
+            mcp_file = project_dir / ".mcp.json"
+        else:
+            cfg_dir = self._global_config_root(home_dir, env)
+            rules_file = cfg_dir / "CLAUDE.md"
+            mcp_file = home_dir / ".claude.json"
+        return cfg_dir, rules_file, mcp_file
+
+    def plan_install(
+        self,
+        *,
+        repo_root: Path,
+        data_dir: Path,
+        home_dir: Path,
+        project_dir: Path,
+        scope: str,
+        enabled_features: list[str],
+        python_exe: str,
+        env: Mapping[str, str] | None = None,
+    ) -> InstallPlan:
+        cfg_dir, rules_file, mcp_file = self._base_dirs(home_dir, project_dir, scope, env)
+        snippet_text = (
+            repo_root / "features" / "core-bootstrap" / "AGENTS.snippet.md"
+        ).read_text(encoding="utf-8")
+        hook_runner = repo_root / "tools" / "hook_runner.py"
+        mcp_server = repo_root / "memory" / "mcp_server.py"
+
+        plan = InstallPlan(agent=self.name)
+        plan.file_ops.append(
+            FileOperation(
+                path=rules_file,
+                kind="marked_block",
+                content=snippet_text,
+                block_id="core",
+                marker_style="md",
+                description="Upsert core bootstrap block in CLAUDE.md",
+            )
+        )
+
+        for skill_name, skill_src in selected_skill_dirs(repo_root, enabled_features):
+            plan.file_ops.append(
+                FileOperation(
+                    path=cfg_dir / "skills" / skill_name / "SKILL.md",
+                    kind="copy_file",
+                    content=skill_src.read_text(encoding="utf-8"),
+                    description=f"Install Claude Code skill {skill_name}",
+                )
+            )
+
+        hook_entries = {
+            "SessionStart": [
+                {
+                    "matcher": "startup|resume|compact",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": build_hook_command(
+                                python_exe, hook_runner, self.name, "session_start", data_dir
+                            ),
+                        }
+                    ],
+                }
+            ],
+            "PreCompact": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": build_hook_command(
+                                python_exe, hook_runner, self.name, "pre_compact", data_dir
+                            ),
+                        }
+                    ],
+                }
+            ],
+            "PostToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": build_hook_command(
+                                python_exe, hook_runner, self.name, "post_tool", data_dir
+                            ),
+                        }
+                    ],
+                }
+            ],
+            "Stop": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": build_hook_command(
+                                python_exe, hook_runner, self.name, "stop", data_dir
+                            ),
+                        }
+                    ],
+                }
+            ],
+        }
+
+        # Tag each matcher entry so uninstall/update touches only principal-engineer hooks.
+        tagged_hooks = {}
+        for event_name, groups in hook_entries.items():
+            for grp in groups:
+                grp["_managed_by"] = "principal-engineer"
+            tagged_hooks[event_name] = groups
+
+        plan.file_ops.append(
+            FileOperation(
+                path=cfg_dir / "settings.json",
+                kind="json_merge",
+                json_section="hooks",
+                json_items=tagged_hooks,
+                description="Merge Principal Engineer lifecycle hooks into settings.json",
+            )
+        )
+
+        if "memory" in enabled_features:
+            mcp_spec = {
+                "type": "stdio",
+                "command": python_exe,
+                "args": [str(mcp_server), "--data-dir", str(data_dir)],
+            }
+            fallback_op = FileOperation(
+                path=mcp_file,
+                kind="json_merge",
+                json_section="mcpServers",
+                json_items={MCP_SERVER_NAME: mcp_spec},
+                description=f"Register {MCP_SERVER_NAME} atomically in {mcp_file.name}",
+            )
+            claude_bin = shutil.which("claude")
+            # Prefer Claude's own CLI when operating on the real live user home.
+            if claude_bin and home_dir == Path.home() and scope == "global":
+                plan.command_ops.append(
+                    CommandOperation(
+                        args=(
+                            claude_bin,
+                            "mcp",
+                            "add-json",
+                            "--scope",
+                            "user",
+                            MCP_SERVER_NAME,
+                            json.dumps(mcp_spec),
+                        ),
+                        description="Register principal-memory via `claude mcp add-json`",
+                        fallback_file_op=fallback_op,
+                    )
+                )
+            else:
+                plan.file_ops.append(fallback_op)
+
+        return plan
+
+    def plan_uninstall(
+        self,
+        *,
+        home_dir: Path,
+        project_dir: Path,
+        scope: str,
+        env: Mapping[str, str] | None = None,
+    ) -> InstallPlan:
+        cfg_dir, rules_file, mcp_file = self._base_dirs(home_dir, project_dir, scope, env)
+        plan = InstallPlan(agent=self.name)
+        plan.file_ops.append(
+            FileOperation(
+                path=rules_file,
+                kind="remove_block",
+                block_id="core",
+                marker_style="md",
+                description="Remove Principal Engineer block from CLAUDE.md",
+            )
+        )
+        for skill_name in ("principal-memory", "principal-plan-persistence"):
+            plan.file_ops.append(
+                FileOperation(
+                    path=cfg_dir / "skills" / skill_name / "SKILL.md",
+                    kind="remove_file",
+                    description=f"Remove Claude Code skill {skill_name}",
+                )
+            )
+        plan.file_ops.append(
+            FileOperation(
+                path=cfg_dir / "settings.json",
+                kind="remove_json",
+                json_section="hooks",
+                json_remove_prefix="_managed_by:principal-engineer",
+                description="Remove Principal Engineer hooks from settings.json",
+            )
+        )
+        fallback_rm = FileOperation(
+            path=mcp_file,
+            kind="remove_json",
+            json_section="mcpServers",
+            json_remove_prefix=MCP_SERVER_NAME,
+            description=f"Remove {MCP_SERVER_NAME} from {mcp_file.name}",
+        )
+        claude_bin = shutil.which("claude")
+        if claude_bin and home_dir == Path.home() and scope == "global":
+            plan.command_ops.append(
+                CommandOperation(
+                    args=(claude_bin, "mcp", "remove", "--scope", "user", MCP_SERVER_NAME),
+                    description="Remove principal-memory via `claude mcp remove`",
+                    fallback_file_op=fallback_rm,
+                )
+            )
+        else:
+            plan.file_ops.append(fallback_rm)
+        return plan

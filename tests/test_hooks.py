@@ -1,0 +1,108 @@
+"""Tests for cross-platform hook normalization, capture, and loop guards."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from memory.core import CoreMemoryManager
+from memory.store import MemoryStore
+from tools.hook_runner import handle_hook_event
+
+
+class TestHookRunner(unittest.TestCase):
+    """Verify Antigravity camelCase and Claude Code snake_case hook handling."""
+
+    def test_session_start_injection_formats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            proj_dir = Path(tmp) / "demo-proj"
+            (proj_dir / ".principal" / "plan").mkdir(parents=True)
+            (proj_dir / ".principal" / "plan" / "handoff.md").write_text(
+                "# Handoff Note\n- **Next Step:** Continue tests\n",
+                encoding="utf-8",
+            )
+            CoreMemoryManager(data_dir).add_line("Prefer pure stdlib.", project="demo-proj")
+
+            code_ag, out_ag = handle_hook_event(
+                "antigravity",
+                "session_start",
+                {"workspacePaths": [str(proj_dir)]},
+                data_dir,
+            )
+            self.assertEqual(code_ag, 0)
+            self.assertIsInstance(out_ag, dict)
+            injected = out_ag["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("Prefer pure stdlib.", injected)
+            self.assertIn("Continue tests", injected)
+
+            code_cc, out_cc = handle_hook_event(
+                "claude-code",
+                "session_start",
+                {"cwd": str(proj_dir)},
+                data_dir,
+            )
+            self.assertEqual(code_cc, 0)
+            self.assertIsInstance(out_cc, str)
+            self.assertIn("Prefer pure stdlib.", out_cc)
+
+    def test_post_tool_auto_captures_errors_and_skips_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            proj_dir = Path(tmp) / "demo-proj"
+            proj_dir.mkdir()
+
+            handle_hook_event(
+                "antigravity",
+                "post_tool",
+                {
+                    "cwd": str(proj_dir),
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}},
+                    "error": "exit status 1",
+                },
+                data_dir,
+            )
+            # Secret-containing error must not be saved.
+            handle_hook_event(
+                "claude-code",
+                "post_tool",
+                {
+                    "cwd": str(proj_dir),
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "curl -H 'Authorization: Bearer secret_token_12345678901234567890'"},
+                    "tool_error": "exit status 1",
+                },
+                data_dir,
+            )
+
+            store = MemoryStore(data_dir / "memory.db")
+            rows = store.search("pytest", project="demo-proj", category="auto_capture")
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(store.search("curl", project="demo-proj", category="auto_capture"), [])
+
+    def test_pre_compact_and_stop_loop_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            proj_dir = Path(tmp) / "demo-proj"
+            (proj_dir / ".principal" / "plan" / "cards").mkdir(parents=True)
+            (proj_dir / ".principal" / "plan" / "cards" / "001.md").write_text(
+                "# Card 1\n- **Status:** `in_progress`\n", encoding="utf-8"
+            )
+
+            handle_hook_event("claude-code", "pre_compact", {"cwd": str(proj_dir)}, data_dir)
+            handoff = (proj_dir / ".principal" / "plan" / "handoff.md").read_text(encoding="utf-8")
+            self.assertIn("001.md", handoff)
+
+            code, out = handle_hook_event(
+                "antigravity",
+                "stop",
+                {"cwd": str(proj_dir), "continuationActive": True},
+                data_dir,
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(out, {"decision": "allow"})
+
+
+if __name__ == "__main__":
+    unittest.main()

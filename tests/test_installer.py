@@ -1,0 +1,160 @@
+"""Isolated installer, adapter, idempotency, drift, and uninstall tests."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.installer import Installer
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _full_config(scope: str = "global") -> dict:
+    cfg = json.loads((REPO_ROOT / "config.example.json").read_text(encoding="utf-8"))
+    cfg["scope"] = scope
+    return cfg
+
+
+class TestInstallerAndAdapters(unittest.TestCase):
+    """Verify safe isolated installs across all 3 agents without touching real user home."""
+
+    def _make_fake_home(self, base: Path) -> tuple[Path, Path, Path]:
+        home = base / "test üğşçöı home"
+        proj = base / "my sample project"
+        data = base / ".principal-data"
+        (home / ".claude").mkdir(parents=True, exist_ok=True)
+        (home / ".codex").mkdir(parents=True, exist_ok=True)
+        (home / ".gemini" / "config").mkdir(parents=True, exist_ok=True)
+        proj.mkdir(parents=True, exist_ok=True)
+        return home, proj, data
+
+    def test_dry_run_idempotency_backup_preservation_and_uninstall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home, proj, data = self._make_fake_home(Path(tmp))
+
+            # Seed existing user content that MUST survive install and uninstall.
+            claude_md = home / ".claude" / "CLAUDE.md"
+            claude_md.write_text("# My Personal Claude Rules\nKeep code clean.\n", encoding="utf-8")
+
+            codex_toml = home / ".codex" / "config.toml"
+            codex_toml.write_text("# User comment\nmodel = \"gpt-5\"\n", encoding="utf-8")
+
+            claude_settings = home / ".claude" / "settings.json"
+            claude_settings.write_text(
+                json.dumps(
+                    {
+                        "theme": "dark",
+                        "hooks": {
+                            "Stop": [{"matcher": "", "hooks": [{"type": "command", "command": "echo user"}]}]
+                        },
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            cfg = _full_config(scope="global")
+
+            # 1. Dry-run performs zero writes.
+            dry = inst.install(config=cfg, dry_run=True)
+            self.assertEqual(set(dry["installed_agents"]), {"antigravity", "claude-code", "codex"})
+            self.assertGreater(len(dry["changes"]), 0)
+            self.assertFalse(data.exists())
+
+            # 2. First real install writes expected files and backups.
+            first = inst.install(config=cfg, dry_run=False)
+            self.assertGreater(len(first["changes"]), 0)
+            self.assertTrue((home / ".gemini" / "config" / "plugins" / "principal-engineer" / "plugin.json").exists())
+            self.assertTrue((home / ".claude" / "skills" / "principal-memory" / "SKILL.md").exists())
+            self.assertTrue((home / ".agents" / "skills" / "principal-memory" / "SKILL.md").exists())
+            self.assertIn("# My Personal Claude Rules", claude_md.read_text(encoding="utf-8"))
+            self.assertIn("# User comment", codex_toml.read_text(encoding="utf-8"))
+
+            # 3. Second install is strictly idempotent (0 changes).
+            second = inst.install(config=cfg, dry_run=False)
+            self.assertEqual(second["changes"], [])
+
+            # 4. Status reports clean state and valid Python executable.
+            st = inst.status()
+            self.assertTrue(st["python_ok"])
+            self.assertEqual(st["drift_files"], [])
+
+            # 5. Manual drift is detected by status.
+            skill_copy = home / ".claude" / "skills" / "principal-memory" / "SKILL.md"
+            skill_copy.write_text("# tampered\n", encoding="utf-8")
+            self.assertIn(str(skill_copy), inst.status()["drift_files"])
+
+            # 6. Uninstall restores user content cleanly and removes generated artifacts.
+            inst.uninstall(scope="global", dry_run=False)
+            self.assertEqual(
+                claude_md.read_text(encoding="utf-8"),
+                "# My Personal Claude Rules\nKeep code clean.\n",
+            )
+            self.assertEqual(
+                codex_toml.read_text(encoding="utf-8"),
+                "# User comment\nmodel = \"gpt-5\"\n",
+            )
+            restored_settings = json.loads(claude_settings.read_text(encoding="utf-8"))
+            self.assertEqual(restored_settings["theme"], "dark")
+            self.assertEqual(len(restored_settings["hooks"]["Stop"]), 1)
+            self.assertEqual(restored_settings["hooks"]["Stop"][0]["hooks"][0]["command"], "echo user")
+            self.assertFalse((home / ".gemini" / "config" / "plugins" / "principal-engineer" / "plugin.json").exists())
+
+    def test_project_scope_shared_paths_and_absent_agent_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            home = base / "clean-home"
+            home.mkdir()
+            proj = base / "proj"
+            (proj / ".codex").mkdir(parents=True)
+            data = base / ".principal"
+
+            # Only codex is present (via .codex); antigravity/claude dirs absent unless PATH has them.
+            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            cfg = _full_config(scope="project")
+            res = inst.install(config=cfg, scope="project", dry_run=False)
+
+            self.assertIn("codex", res["installed_agents"])
+            self.assertTrue((proj / "AGENTS.md").exists())
+            self.assertTrue((proj / ".agents" / "skills" / "principal-memory" / "SKILL.md").exists())
+
+            # Simulate two owners sharing that path; removing one keeps it, removing last deletes it.
+            manifest = inst.load_manifest()
+            shared_skill = str(proj / ".agents" / "skills" / "principal-memory" / "SKILL.md")
+            manifest["files"][shared_skill]["owners"] = ["other-agent", "codex"]
+            inst._save_manifest(manifest)
+
+            un_one = inst.uninstall(scope="project", agents=["codex"])
+            self.assertTrue(Path(shared_skill).exists())
+            self.assertTrue(any(c["action"] == "keep_shared" for c in un_one["changes"]))
+
+            # Removing the remaining real owner removes the file cleanly.
+            manifest = inst.load_manifest()
+            manifest["files"][shared_skill]["owners"] = ["codex"]
+            inst._save_manifest(manifest)
+            inst.uninstall(scope="project", agents=["codex"])
+            self.assertFalse(Path(shared_skill).exists())
+
+    def test_status_flags_broken_python_executable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home, proj, data = self._make_fake_home(Path(tmp))
+            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            inst.install(config=_full_config(), dry_run=False)
+
+            manifest = inst.load_manifest()
+            manifest["python_executable"] = str(Path(tmp) / "missing_python.exe")
+            inst._save_manifest(manifest)
+
+            st = inst.status()
+            self.assertFalse(st["python_ok"])
+            self.assertIn("does not exist", st["python_detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "scope": "global",
+  "feasibility_strictness": "usually",
+  "agents": {
+    "claude-code": {
+      "enabled": true,
+      "features": [
+        "memory",
+        "plan-persistence",
+        "discipline",
+        "feasibility-gate"
+      ]
+    },
+    "codex": {
+      "enabled": true,
+      "features": [
+        "memory",
+        "plan-persistence",
+        "discipline",
+        "feasibility-gate"
+      ]
+    },
+    "antigravity": {
+      "enabled": true,
+      "features": [
+        "memory",
+        "plan-persistence",
+        "discipline",
+        "feasibility-gate"
+      ]
+    }
+  },
+  "budgets": {
+    "always_on_tokens": 350,
+    "module_max_lines": 40,
+    "core_memory_max_lines": 20,
+    "index_max_lines": 40,
+    "handoff_max_lines": 30,
+    "search_result_tokens": 400
+  },
+  "research": {
+    "enabled": false,
+    "provider": null,
+    "max_requests_per_task": 10
+  }
+}
