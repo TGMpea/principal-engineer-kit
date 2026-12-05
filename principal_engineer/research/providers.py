@@ -34,7 +34,7 @@ def load_api_key(data_dir: Path, provider: str) -> str | None:
     if not secrets_path.exists():
         return None
     try:
-        data = json.loads(secrets_path.read_text(encoding="utf-8"))
+        data = json.loads(secrets_path.read_text(encoding="utf-8-sig"))
         val = (data.get("search_keys") or {}).get(prov) or data.get(f"{prov}_api_key")
         return str(val).strip() if val else None
     except Exception:

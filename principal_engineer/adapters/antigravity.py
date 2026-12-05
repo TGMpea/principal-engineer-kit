@@ -28,7 +28,7 @@ class AntigravityAdapter(BaseAdapter):
     """Adapter for Google Antigravity (IDE / App / CLI)."""
 
     name = "antigravity"
-    tested_version = "Antigravity 2.x (built-in plugin spec)"
+    tested_version = "Antigravity 2.x (built-in plugin spec; hook contract checked against bundled docs, not yet live)"
     doc_verified_date = "2026-12-04"
     enforcement_mode = "Hook-enforced"
 

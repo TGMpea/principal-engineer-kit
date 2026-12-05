@@ -59,7 +59,7 @@ class PanelController:
         data: dict[str, Any] = {}
         if path.exists():
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
             except Exception:
                 data = {}
         search_keys = dict(data.get("search_keys") or {})
@@ -165,7 +165,7 @@ class PanelController:
         data: dict[str, Any] = {}
         if path.exists():
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
             except Exception:
                 data = {}
         keys = dict(data.get("search_keys") or {})

@@ -70,7 +70,7 @@ class ResearchMCPServer:
         if not cfg_path.exists():
             return {}
         try:
-            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            data = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
             return dict(data.get("research") or {})
         except Exception:
             return {}

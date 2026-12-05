@@ -158,3 +158,21 @@ class TestInstallerAndAdapters(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBomTolerance(unittest.TestCase):
+    def test_config_and_settings_with_utf8_bom(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cfg = json.loads((PKG_ROOT / "config.example.json").read_text(encoding="utf-8"))
+            cfg_path = base / "cfg.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8-sig")
+            proj = base / "proj"
+            (proj / ".claude").mkdir(parents=True)
+            (proj / ".claude" / "settings.json").write_text('{"theme": "dark"}', encoding="utf-8-sig")
+            inst = Installer(PKG_ROOT, data_dir=base / "d", home_dir=base / "h", project_dir=proj, env={})
+            inst.install(scope="project", config_path=cfg_path)
+            merged = json.loads((proj / ".claude" / "settings.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(merged["theme"], "dark")
+            self.assertIn("hooks", merged)
+            inst.uninstall(scope="project")

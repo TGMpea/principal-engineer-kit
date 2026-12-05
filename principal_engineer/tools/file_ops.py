@@ -108,7 +108,7 @@ def read_json_dict(path: Path) -> dict[str, Any]:
     """Read a JSON object from disk, or return an empty dict if missing."""
     if not path.exists():
         return {}
-    raw = path.read_text(encoding="utf-8").strip()
+    raw = path.read_text(encoding="utf-8-sig").strip()
     if not raw:
         return {}
     data = json.loads(raw)
@@ -121,6 +121,7 @@ def render_json_with_keys(
     existing_text: str, section_key: str, managed_items: dict[str, Any]
 ) -> str:
     """Merge namespaced keys under `section_key` in a JSON object without dropping user keys."""
+    existing_text = existing_text.lstrip("﻿")
     data = json.loads(existing_text) if existing_text.strip() else {}
     if not isinstance(data, dict):
         raise ValueError("Root JSON value must be an object.")

@@ -68,7 +68,7 @@ def _load_runtime_config(data_dir: Path) -> dict[str, Any]:
     if not cfg_path.exists():
         return {}
     try:
-        parsed = json.loads(cfg_path.read_text(encoding="utf-8"))
+        parsed = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
         return parsed if isinstance(parsed, dict) else {}
     except Exception:
         return {}

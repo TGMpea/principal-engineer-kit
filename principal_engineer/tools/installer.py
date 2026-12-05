@@ -47,6 +47,7 @@ def _utc_iso() -> str:
 
 def _merge_hook_arrays(existing_text: str, new_hooks: dict[str, Any]) -> str:
     """Merge Principal Engineer hook entries cleanly into Claude Code settings.json."""
+    existing_text = existing_text.lstrip("﻿")
     data = json.loads(existing_text) if existing_text.strip() else {}
     if not isinstance(data, dict):
         raise ValueError("settings.json root must be a JSON object.")
@@ -67,6 +68,7 @@ def _merge_hook_arrays(existing_text: str, new_hooks: dict[str, Any]) -> str:
 
 def _remove_managed_hooks(existing_text: str) -> str:
     """Remove only `_managed_by == principal-engineer` entries from settings.json."""
+    existing_text = existing_text.lstrip("﻿")
     if not existing_text.strip():
         return "{}\n"
     data = json.loads(existing_text)
@@ -126,14 +128,14 @@ class Installer:
 
         for path in candidates:
             if path.exists():
-                return json.loads(path.read_text(encoding="utf-8"))
+                return json.loads(path.read_text(encoding="utf-8-sig"))
         raise FileNotFoundError("No configuration file or config.example.json found.")
 
     def load_manifest(self) -> dict[str, Any]:
         """Load manifest tracking owned paths, hashes, and reference counts."""
         if not self.manifest_path.exists():
             return {"version": 1, "files": {}, "agents": {}}
-        return json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        return json.loads(self.manifest_path.read_text(encoding="utf-8-sig"))
 
     def _save_manifest(self, manifest: dict[str, Any]) -> None:
         atomic_write_text(
