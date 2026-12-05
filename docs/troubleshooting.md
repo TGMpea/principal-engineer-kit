@@ -25,7 +25,16 @@ Antigravity loads plugins from `~/.gemini/config/plugins/principal-engineer/` (o
 - **Fix:** Start a fresh Antigravity session or toggle/reload the plugin in Antigravity's plugin settings after running `principal install`.
 
 ## 7. Codex hook trust prompt
-Modern Codex CLI versions require one-time trust confirmation for local hooks. Confirm the prompt inside Codex TUI when shown; if your Codex setup does not run or block on `Stop` hooks, `principal status` already labels Codex as `Advisory` and memory/skills continue working normally.
+Codex requires one-time trust confirmation for local hooks; confirm the prompt in the Codex TUI. The Stop hook is written to `~/.codex/hooks.json`, but a live block has not been verified, so `principal status` labels Codex `Advisory`. For real enforcement run `principal verify --install-git-hook` in the project. Memory and skills work regardless.
 
 ## 8. Cleanly reverting everything
 Run `principal uninstall` (add `--scope project` if installed at project scope). Every original file modified by the installer was backed up once under `~/.principal/backups/` before first edit.
+
+## 9. `principal status` warns about a CLI version
+The adapter records the agent version it was tested against. A newer or older agent triggers a warning only; nothing is blocked. If an agent's config layout changed, run `principal install --dry-run` and check the plan before applying.
+
+## 10. Manifest lists files that no longer exist
+If you deleted project folders that were installed with `--scope project`, run `principal status --prune` to drop the stale manifest entries.
+
+## 11. Hooks use `_run.py` instead of `python -m principal_engineer`
+This means the package is not pip/pipx installed (running from a clone). Hooks then break if the clone moves. Run `pipx install .` or `pip install -e .`, then `principal update`.

@@ -21,7 +21,7 @@ from principal_engineer.tools.verify import run_verify
 def _read_stdin_payload() -> dict[str, Any]:
     if sys.stdin is None or sys.stdin.isatty():
         return {}
-    raw = sys.stdin.read().strip()
+    raw = sys.stdin.read().lstrip("\ufeff").strip()
     if not raw:
         return {}
     try:
@@ -94,11 +94,12 @@ def handle_hook_event(
     if event == "session_start":
         core_text = core.show_core(slug)
         handoff_path = resolved_project / ".principal" / "plan" / "handoff.md"
-        handoff_text = (
-            handoff_path.read_text(encoding="utf-8").strip()
-            if handoff_path.exists()
-            else ""
-        )
+        try:
+            handoff_text = handoff_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            handoff_text = ""  # missing, unreadable, or a directory: never crash session start
+        if handoff_text:
+            handoff_text = "\n".join(handoff_text.splitlines()[:40])
         msg_parts = ["[Principal Engineer] Session context loaded."]
         if with_rules:
             rules_path = _PACKAGE_ROOT / "features" / "core-bootstrap" / "AGENTS.snippet.md"
@@ -115,10 +116,19 @@ def handle_hook_event(
                     {"systemMessage": {"systemMessage": combined}}
                 ]
             }
+        if agent == "codex":
+            # Codex rejects plain-text SessionStart stdout ("invalid session start JSON output").
+            return 0, {
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": combined,
+                }
+            }
         return 0, combined
 
     if event == "pre_compact":
-        build_handoff(resolved_project, store=store, project_slug=slug)
+        if (resolved_project / ".principal" / "plan").exists():
+            build_handoff(resolved_project, store=store, project_slug=slug)
         store.add(
             title=f"Pre-compact snapshot ({agent})",
             body=f"Auto-captured handoff refresh before context compaction in {slug}.",
@@ -220,6 +230,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        except (AttributeError, ValueError, OSError):
+            continue  # stream cannot be reconfigured (e.g. replaced by a test double)
     payload = _read_stdin_payload()
     proj = Path(args.project_dir) if args.project_dir else None
     code, out = handle_hook_event(

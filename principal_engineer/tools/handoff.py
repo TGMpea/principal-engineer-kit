@@ -20,10 +20,32 @@ def _parse_cards(cards_dir: Path) -> dict[str, list[str]]:
     for card in sorted(cards_dir.glob("*.md")):
         text = card.read_text(encoding="utf-8", errors="replace")
         match = _STATUS_RE.search(text)
-        raw_status = (match.group(1).strip().lower() if match else "pending").split()[0]
-        key = raw_status if raw_status in buckets else "pending"
+        raw_status = match.group(1).strip().lower() if match else "pending"
+        raw_status = re.sub(r"[\s-]+", "_", raw_status).split("_")
+        # "in progress" / "in-progress" / "in_progress" all mean in_progress.
+        joined = "_".join(raw_status[:2]) if raw_status[0] == "in" else raw_status[0]
+        key = joined if joined in buckets else "pending"
         buckets[key].append(card.name)
     return buckets
+
+
+_PRESERVE_RE = {
+    "next": re.compile(r"(?m)^- \*\*Next Step:\*\*[ ]*(.*)$"),
+    "traps": re.compile(r"(?m)^- \*\*Known Traps:\*\*[ ]*(.*)$"),
+}
+_DEFAULT_NEXT = "Read index.md and the active card."
+
+
+def _previous_notes(handoff_path: Path) -> tuple[str, str]:
+    """Return the Next Step / Known Traps of the existing handoff (agent-written text survives auto-refresh)."""
+    try:
+        text = handoff_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "", ""
+    nxt = _PRESERVE_RE["next"].search(text)
+    trp = _PRESERVE_RE["traps"].search(text)
+    next_text = nxt.group(1).strip() if nxt else ""
+    return ("" if next_text == _DEFAULT_NEXT else next_text), (trp.group(1).strip() if trp else "")
 
 
 def _git_changes(project_dir: Path) -> list[str]:
@@ -87,7 +109,10 @@ def build_handoff(
 
     clean_next = " ".join((next_step or "").split())
     clean_traps = " ".join((traps or "").split())
-    lines.append(f"- **Next Step:** {clean_next or 'Read index.md and the active card.'}")
+    if not clean_next and not clean_traps:
+        # Automatic refresh (Stop/PreCompact hook): keep what the agent last wrote.
+        clean_next, clean_traps = _previous_notes(handoff_path)
+    lines.append(f"- **Next Step:** {clean_next or _DEFAULT_NEXT}")
     if clean_traps:
         lines.append(f"- **Known Traps:** {clean_traps}")
 

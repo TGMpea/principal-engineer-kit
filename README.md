@@ -19,31 +19,26 @@
 | **Claude Code** | `~/.claude/CLAUDE.md` + `~/.claude/skills/` | Stdio MCP (`claude mcp add-json` / `~/.claude.json`) | **Hook-enforced** (`Stop`, `SessionStart` post-compact, `PreCompact`, `PostToolUse`) | Re-injects context after compaction |
 | **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Advisory** | `Stop`/`SessionStart` in `~/.codex/hooks.json`; stays advisory until a live block is verified |
 
-## 5-Minute Quick Start
+## Install
 
-Requirements: **Python 3.10+** (no third-party dependencies).
+Requirements: **Python 3.10+**, no third-party packages. Not yet on PyPI: install from a clone.
 
 ```bash
-pipx install principal-engineer   # or: pip install principal-engineer / from a clone: pipx install .
+git clone <this repo> && cd principal-engineer
+python install.py          # pipx if present, else a private venv in ~/.principal/venv; then runs `principal install`
+# or
+pipx install .             # then: principal install
+# or (development)
+pip install -e .           # then: principal install
 ```
 
-No pipx? From a clone, `python install.py` installs the package (pipx if present, else a private venv in `~/.principal/venv`) and then runs `principal install`; add `-- --scope project` to pass flags through. `principal install` previews the changes and asks before writing; use `--yes` to skip the prompt.
+`python install.py -- --scope project` passes flags through to `principal install`. `principal install` previews changes and asks before writing (`--yes` skips the prompt). Without a pip/pipx install, hooks use a `_run.py` launcher pointing at the checkout; `principal doctor` warns about that.
 
 ```bash
-# 1. Preview every file that would be touched
-principal install --dry-run
-
-# 2. Install once globally for all detected agents (or add --scope project)
-principal install
-
-# 3. Open the compact desktop control panel (toggles, Feasibility Gate, memory, keys)
-principal panel
-
-# 4. Check per-agent status, drift, FTS5 availability, and Python path health
-principal status
-
-# 5. Cleanly revert every change using saved backups
-principal uninstall
+principal install --dry-run   # preview every file that would be touched
+principal install             # global install for all detected agents (or --scope project)
+principal status              # per-agent state, drift, FTS5, Python path
+principal uninstall           # revert everything
 ```
 
 ### Claude Code only: plugin install
@@ -53,22 +48,46 @@ principal uninstall
 /plugin install principal-engineer@principal-engineer
 ```
 
-Needs `python` (or `python3`) on PATH. Do not combine with `principal install` for Claude Code, or hooks run twice. Codex and Antigravity use `principal install`. After editing `features/`, run `python -m principal_engineer.tools.plugin_sync` to refresh `skills/` (a test fails if it is stale).
+Needs `python` (or `python3`) on PATH. Not live-verified yet (only `claude plugin validate`). Do not combine with `principal install` for Claude Code, or hooks run twice. After editing `features/`, run `python -m principal_engineer.tools.plugin_sync` to refresh `skills/`.
 
-## CLI Commands
+## Commands
 
 | Command | Purpose |
 | :--- | :--- |
-| `principal install` / `update` | Install or update enabled features (`--dry-run`, `--scope global\|project`, `--config`) |
-| `principal status` | Inspect agent detection, enforcement mode, drift, FTS5, and Python path validity |
-| `principal uninstall` | Revert generated blocks, skills, hooks, and MCP registrations cleanly |
-| `principal panel` | Open the native `tkinter` desktop control panel (zero open ports) |
-| `principal verify` | Check `budgets`, card `evidence`, git-diff `patterns`, and manifest `integrity` |
-| `principal mem <cmd>` | CLI access to `search`, `add`, `supersede`, `core`, and `stats` |
-| `principal handoff` / `repomap` / `run` | Overwrite `.principal/plan/handoff.md`, build symbol map, or trim long logs |
-| `principal research <cmd>` | Optional cached `search`, SSRF-safe clean Markdown `read`, and `stats` |
-| `principal verify --install-git-hook` | Add a git `pre-commit` hook running `verify` (works with every agent, including Codex) |
-| `principal budgets` | Measure and verify token and line-count budgets |
+| `principal install` / `update` | Install or refresh enabled features (`--dry-run`, `--scope global\|project`, `--config`, `-y`) |
+| `principal status` | Agent detection, enforcement mode, drift, FTS5, Python path, CLI version warnings vs. tested versions (`--json`) |
+| `principal status --prune` | Drop manifest entries whose files no longer exist |
+| `principal doctor` | Status plus an actionable fix per problem |
+| `principal verify` | Run `budgets`, `evidence`, `patterns`, `integrity` (`--checks`, `--json`) |
+| `principal verify --install-git-hook` | Git `pre-commit` hook running `verify`; works with any agent, including Codex (`--remove-git-hook` undoes it) |
+| `principal budgets` | Measure token and line-count budgets |
+| `principal panel` | Native `tkinter` control panel, no open ports |
+| `principal uninstall` | Revert generated blocks, skills, hooks, MCP registrations (`--dry-run`, `--scope`) |
+| `principal mem <cmd>` | `search`, `add`, `supersede`, `core`, `stats` on the shared memory store |
+| `principal handoff` / `repomap` / `run` | Overwrite `.principal/plan/handoff.md`, build a symbol map, run a command with trimmed output |
+| `principal research <cmd>` | Optional cached `search` / `read` / `stats` (disabled by default) |
+
+Global flags `--data-dir` and `--project-dir` override `~/.principal` and the working directory.
+
+## Configuration
+
+`~/.principal/config.json` (or `--config`), starting from the packaged `config.example.json`: per-agent `enabled` and `features`, `feasibility_strictness` (`occasionally|usually|always`), `budgets`, `research`, and `verify` (`patterns_block_stop`, `feasibility_required`). Suppress a pattern finding on one line with `# principal-ignore`.
+
+## Safety
+
+- Managed text lives in marked blocks or JSON entries tagged `_managed_by: "principal-engineer"`; your own content is preserved on update and uninstall.
+- Each file is backed up once under `~/.principal/backups/` before its first edit; `manifest.json` records what was written. Writes are atomic.
+- `--dry-run` shows the full plan without touching anything. Uninstall restores the original tree.
+- Secret-looking text is refused by the memory store. No network use unless you enable `research`.
+- Project-scope install inside this tool's own checkout is refused without `--allow-self-install`.
+
+## Limits
+
+- Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
+- Codex is **Advisory**: the Stop hook is written to `~/.codex/hooks.json`, but a live block has not been seen. Use the git pre-commit hook for real enforcement there.
+- Antigravity Stop fires live, but a real block has not been observed; the Claude Code hook is not verified live.
+- `principal verify` checks structure and diffs, not whether code is correct.
+- CI on macOS/Linux and the pipx path are untested by the author so far; Python is still required.
 
 ## Token Budget Targets
 
