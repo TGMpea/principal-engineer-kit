@@ -27,6 +27,8 @@ Requirements: **Python 3.10+** (no third-party dependencies).
 pipx install principal-engineer   # or: pip install principal-engineer / from a clone: pipx install .
 ```
 
+No pipx? From a clone, `python install.py` installs the package (pipx if present, else a private venv in `~/.principal/venv`) and then runs `principal install`; add `-- --scope project` to pass flags through. `principal install` previews the changes and asks before writing; use `--yes` to skip the prompt.
+
 ```bash
 # 1. Preview every file that would be touched
 principal install --dry-run

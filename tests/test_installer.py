@@ -245,3 +245,40 @@ class TestInstallGuards(unittest.TestCase):
             inst.uninstall(scope="project")
             leftovers = [p.relative_to(proj).as_posix() for p in proj.rglob("*") if p.is_file()]
             self.assertEqual(leftovers, [])
+
+
+class TestInstallConfirmation(unittest.TestCase):
+    def _run(self, answer: str | None, yes: bool = False):
+        import io
+        from unittest import mock
+
+        from principal_engineer.tools import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            proj = base / "proj"
+            (proj / ".agents").mkdir(parents=True)
+            argv = ["--data-dir", str(base / "d"), "--project-dir", str(proj), "install", "--scope", "project"]
+            if yes:
+                argv.append("--yes")
+            fake_stdin = mock.MagicMock()
+            fake_stdin.isatty.return_value = answer is not None
+            with mock.patch("sys.stdin", fake_stdin), mock.patch("builtins.input", return_value=answer or ""), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                    mock.patch.object(cli, "Installer", lambda root, **kw: Installer(PKG_ROOT, home_dir=base / "h", env={}, **kw)):
+                code = cli.main(argv)
+            wrote = (proj / "AGENTS.md").exists()
+            return code, wrote, out.getvalue()
+
+    def test_tty_decline_writes_nothing(self) -> None:
+        code, wrote, out = self._run("n")
+        self.assertEqual((code, wrote), (1, False))
+        self.assertIn("Aborted", out)
+
+    def test_tty_accept_writes(self) -> None:
+        code, wrote, _ = self._run("y")
+        self.assertEqual((code, wrote), (0, True))
+
+    def test_yes_flag_skips_prompt(self) -> None:
+        code, wrote, _ = self._run(None, yes=True)
+        self.assertEqual((code, wrote), (0, True))

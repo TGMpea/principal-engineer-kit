@@ -57,6 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dry-run", action="store_true", help="Preview changes without writing.")
         p.add_argument("--scope", choices=["global", "project"], default=None)
         p.add_argument("--config", default=None, help="Path to custom config JSON.")
+        p.add_argument("-y", "--yes", action="store_true", help="Apply without the confirmation prompt.")
         p.add_argument(
             "--allow-self-install",
             action="store_true",
@@ -153,25 +154,42 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command in ("install", "update"):
         inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        try:
-            res = inst.install(
+        def _run(dry: bool) -> dict:
+            return inst.install(
                 scope=args.scope,
-                dry_run=args.dry_run,
+                dry_run=dry,
                 config_path=args.config,
                 allow_self_install=args.allow_self_install,
             )
+
+        def _show(res: dict) -> None:
+            prefix = "[DRY-RUN] " if res["dry_run"] else ""
+            print(f"{prefix}Scope: {res['scope']}")
+            print(f"{prefix}Installed agents: {', '.join(res['installed_agents']) or 'none'}")
+            if res["skipped_agents"]:
+                print(f"{prefix}Skipped: {', '.join(res['skipped_agents'])}")
+            for ch in res["changes"]:
+                print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
+            for note in res["notes"]:
+                print(f"  Note: {note}")
+
+        try:
+            interactive = sys.stdin is not None and sys.stdin.isatty()
+            if not args.dry_run and not args.yes and interactive:
+                preview = _run(True)
+                _show(preview)
+                if not preview["changes"]:
+                    print("Nothing to change.")
+                    return 0
+                answer = input("Apply these changes? [y/N] ").strip().lower()
+                if answer not in ("y", "yes"):
+                    print("Aborted. Nothing was written.")
+                    return 1
+            res = _run(args.dry_run)
         except SelfInstallError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
-        prefix = "[DRY-RUN] " if res["dry_run"] else ""
-        print(f"{prefix}Scope: {res['scope']}")
-        print(f"{prefix}Installed agents: {', '.join(res['installed_agents']) or 'none'}")
-        if res["skipped_agents"]:
-            print(f"{prefix}Skipped: {', '.join(res['skipped_agents'])}")
-        for ch in res["changes"]:
-            print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
-        for note in res["notes"]:
-            print(f"  Note: {note}")
+        _show(res)
         return 0
 
     if args.command == "uninstall":

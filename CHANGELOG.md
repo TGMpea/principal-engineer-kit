@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Root `.mcp.json` removed; Claude Code loaded it as a project MCP config and failed on `${CLAUDE_PLUGIN_ROOT}`.
 
 ### Added
+- `principal install` previews and asks for confirmation on a terminal (`--yes` skips it).
+- `install.py` single-file bootstrap and `scripts/smoke_install.py` end-to-end smoke test (run in CI on all three OSes).
 - Claude Code plugin + single-plugin marketplace (`.claude-plugin/` incl. inline `mcpServers`, `hooks/`, `bin/`, generated `skills/`); `claude plugin validate .` passes.
 - `principal doctor`: status checks with an actionable fix per problem.
 

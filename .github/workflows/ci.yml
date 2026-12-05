@@ -26,3 +26,5 @@ jobs:
         run: python -c "import sys, sqlite3; print(sys.version); con=sqlite3.connect(':memory:'); con.execute('CREATE VIRTUAL TABLE t USING fts5(x)'); print('FTS5_OK')"
       - name: Run test suite
         run: python -m unittest discover -s tests -v
+      - name: Install smoke test (bootstrap, project install, uninstall)
+        run: python scripts/smoke_install.py
