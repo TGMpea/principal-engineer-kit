@@ -74,6 +74,37 @@ def _check_evidence(project_dir: Path) -> list[str]:
     return errors
 
 
+FEASIBILITY_FIELDS: tuple[str, ...] = ("Goal", "Assumptions", "Riskiest assumption", "Stop condition", "Size")
+_INACTIVE_STATUSES = {"done", "archived", "cancelled", "canceled"}
+
+
+def _check_feasibility(project_dir: Path) -> list[str]:
+    """Active task cards need a filled `.principal/plan/feasibility.md` preflight note."""
+    cards_dir = project_dir / ".principal" / "plan" / "cards"
+    if not cards_dir.exists():
+        return []
+    active = []
+    for card in sorted(cards_dir.glob("*.md")):
+        text = card.read_text(encoding="utf-8", errors="replace")
+        m = _STATUS_RE.search(text)
+        if m and m.group(1).strip().lower().split()[0] not in _INACTIVE_STATUSES:
+            active.append(card.name)
+    if not active:
+        return []
+    note = project_dir / ".principal" / "plan" / "feasibility.md"
+    if not note.exists():
+        return [f"feasibility: {active[0]} is active but .principal/plan/feasibility.md is missing."]
+    body = note.read_text(encoding="utf-8", errors="replace")
+    missing = []
+    for label in FEASIBILITY_FIELDS:
+        m = re.search(rf"(?im)^[\s>*_-]*{re.escape(label)}\s*:\s*(.*)$", body)
+        if not m or not m.group(1).strip(" *_`"):
+            missing.append(label)
+    if missing:
+        return [f"feasibility: .principal/plan/feasibility.md has empty or missing field(s): {', '.join(missing)}."]
+    return []
+
+
 def _scan_lines_for_patterns(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
     findings: list[str] = []
     prev_line = ""
@@ -225,8 +256,13 @@ def run_verify(
 
     if "evidence" in selected:
         ev_errs = _check_evidence(proj)
-        per_check["evidence"] = ev_errs
+        feas = _check_feasibility(proj)
+        per_check["evidence"] = ev_errs + feas
         errors.extend(ev_errs)
+        if bool(((config or {}).get("verify") or {}).get("feasibility_required", False)):
+            errors.extend(feas)
+        else:
+            warnings.extend(feas)
 
     if "patterns" in selected:
         pat_findings = _check_patterns(proj, files=files)

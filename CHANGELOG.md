@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Root `.mcp.json` removed; Claude Code loaded it as a project MCP config and failed on `${CLAUDE_PLUGIN_ROOT}`.
 
 ### Added
+- `principal verify --install-git-hook` / `--remove-git-hook`: agent-independent git pre-commit enforcement (`evidence`, `patterns`) that also covers Codex.
+- Feasibility gate leaves a checkable `.principal/plan/feasibility.md`; `verify` warns when active cards lack it (`verify.feasibility_required` makes it blocking).
+- End-to-end tests: Stop hook blocks unverified done claims for Claude Code, Codex and Antigravity; pre-commit hook blocks/permits real commits; memory top-1 recall within the 400-token budget.
 - `principal install` previews and asks for confirmation on a terminal (`--yes` skips it).
 - `install.py` single-file bootstrap and `scripts/smoke_install.py` end-to-end smoke test (run in CI on all three OSes).
 - Claude Code plugin + single-plugin marketplace (`.claude-plugin/` incl. inline `mcpServers`, `hooks/`, `bin/`, generated `skills/`); `claude plugin validate .` passes.

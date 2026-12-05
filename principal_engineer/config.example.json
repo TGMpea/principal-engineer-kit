@@ -47,6 +47,7 @@
     "preferred_sources": []
   },
   "verify": {
-    "patterns_block_stop": false
+    "patterns_block_stop": false,
+    "feasibility_required": false
   }
 }

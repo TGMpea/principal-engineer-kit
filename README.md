@@ -67,6 +67,7 @@ Needs `python` (or `python3`) on PATH. Do not combine with `principal install` f
 | `principal mem <cmd>` | CLI access to `search`, `add`, `supersede`, `core`, and `stats` |
 | `principal handoff` / `repomap` / `run` | Overwrite `.principal/plan/handoff.md`, build symbol map, or trim long logs |
 | `principal research <cmd>` | Optional cached `search`, SSRF-safe clean Markdown `read`, and `stats` |
+| `principal verify --install-git-hook` | Add a git `pre-commit` hook running `verify` (works with every agent, including Codex) |
 | `principal budgets` | Measure and verify token and line-count budgets |
 
 ## Token Budget Targets

@@ -169,3 +169,38 @@ class TestVerifyEngine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFeasibilityArtifact(unittest.TestCase):
+    def _proj(self, base: Path, note: str | None) -> Path:
+        proj = base / "p"
+        cards = proj / ".principal" / "plan" / "cards"
+        cards.mkdir(parents=True)
+        (cards / "001.md").write_text("# Card\n\n- **Status:** `in progress`\n", encoding="utf-8")
+        if note is not None:
+            (proj / ".principal" / "plan" / "feasibility.md").write_text(note, encoding="utf-8")
+        return proj
+
+    def test_missing_or_incomplete_note_warns_and_can_block(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            proj = self._proj(base, None)
+            res = run_verify(PKG_ROOT, proj, checks=("evidence",))
+            self.assertTrue(res["passed"])
+            self.assertTrue(any("feasibility.md is missing" in w for w in res["warnings"]))
+            strict = {"verify": {"feasibility_required": True}}
+            res = run_verify(PKG_ROOT, proj, checks=("evidence",), config=strict)
+            self.assertFalse(res["passed"])
+
+            partial = "Goal: ship it\nAssumptions: none\nStop condition:\n"
+            proj2 = self._proj(base / "x", partial)
+            res = run_verify(PKG_ROOT, proj2, checks=("evidence",), config=strict)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("Riskiest assumption" in e and "Stop condition" in e for e in res["errors"]))
+
+    def test_complete_note_passes_strict_mode(self) -> None:
+        full = "Goal: ship\nAssumptions: api stable\n- **Riskiest assumption:** rate limits\nStop condition: >2 days\nSize: small\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._proj(Path(tmp), full)
+            res = run_verify(PKG_ROOT, proj, checks=("evidence",), config={"verify": {"feasibility_required": True}})
+            self.assertTrue(res["passed"], msg=res["errors"])

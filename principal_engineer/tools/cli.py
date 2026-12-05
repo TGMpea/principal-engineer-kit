@@ -126,6 +126,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_vf.add_argument("--files", nargs="*", default=None, help="Explicit files for pattern scan.")
     p_vf.add_argument("--json", action="store_true")
+    p_vf.add_argument(
+        "--install-git-hook",
+        action="store_true",
+        help="Install a git pre-commit hook that runs verify (works with any agent).",
+    )
+    p_vf.add_argument("--remove-git-hook", action="store_true", help="Remove that pre-commit hook.")
 
     p_res = sub.add_parser("research", help="Cached web search, clean reader, and request stats.")
     res_sub = p_res.add_subparsers(dest="res_cmd", required=True)
@@ -335,6 +341,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         except Exception as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
+
+    if args.command == "verify" and (args.install_git_hook or args.remove_git_hook):
+        from principal_engineer.tools.githook import install_git_hook, remove_git_hook
+
+        if args.remove_git_hook:
+            print("Removed pre-commit hook." if remove_git_hook(project_dir) else "No Principal hook found.")
+            return 0
+        try:
+            hook = install_git_hook(project_dir, data_dir=data_dir if args.data_dir else None)
+        except FileNotFoundError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"Installed pre-commit hook: {hook}")
+        return 0
 
     if args.command == "verify":
         raw_checks = [c.strip() for c in args.checks.split(",") if c.strip()]

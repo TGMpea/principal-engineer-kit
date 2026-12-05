@@ -37,3 +37,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 ## D009 — Native Desktop Control Panel via Python `tkinter`
 **Decision:** Build the M4 Control Panel as a compact native desktop window (`panel/app.py`) backed by a UI-independent `PanelController` (`panel/controller.py`) instead of a localhost HTTP server.
 **Reason:** Eliminates open local ports, browser launches, and CSRF attack surface while staying 100% stdlib and fully testable in headless CI environments.
+
+## D010 — Agent-Independent Enforcement via Git Pre-Commit
+**Decision:** Ship `principal verify --install-git-hook` (marked block in `.git/hooks/pre-commit`, checks `evidence,patterns`) and make the feasibility note a checkable file (`.principal/plan/feasibility.md`, warn-only unless `verify.feasibility_required`).
+**Reason:** Codex has no verified blocking `Stop` hook, so prompt rules alone cannot be enforced there; a git hook enforces the same checks for any agent and is the honest fallback.
