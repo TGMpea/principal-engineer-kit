@@ -91,21 +91,53 @@ class TestMemoryEngine(unittest.TestCase):
             db_path = Path(tmp) / "memory.db"
             store = MemoryStore(db_path)
 
-            # Insert 505 auto_capture rows and backdate one past 30 days.
-            old_ts = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat(timespec="seconds")
+            # Seed 504 auto_capture rows + 1 expired (>30d) row in one transaction, then add 1 to trigger pruning.
+            now = datetime.now(timezone.utc)
+            old_ts = (now - timedelta(days=31)).isoformat(timespec="seconds")
+            rows = [
+                (
+                    "expired0001",
+                    "_global",
+                    "auto_capture",
+                    "Old err",
+                    "old err",
+                    "old fail",
+                    "error",
+                    "",
+                    old_ts,
+                    old_ts,
+                )
+            ]
+            for i in range(AUTO_CAPTURE_MAX_ROWS + 4):
+                ts = (now - timedelta(seconds=AUTO_CAPTURE_MAX_ROWS + 10 - i)).isoformat(
+                    timespec="seconds"
+                )
+                rows.append(
+                    (
+                        f"auto{i:08d}",
+                        "_global",
+                        "auto_capture",
+                        f"Err {i}",
+                        f"err {i}",
+                        f"failure {i}",
+                        "error",
+                        "",
+                        ts,
+                        ts,
+                    )
+                )
             with store._connect() as con:
-                con.execute(
+                con.executemany(
                     """
                     INSERT INTO items (
                         id, project, category, title, title_norm, body, tags, source,
                         created_at, updated_at, retrieval_count, superseded_by
-                    ) VALUES ('expired0001', '_global', 'auto_capture', 'Old err', 'old err',
-                              'old fail', 'error', '', ?, ?, 0, NULL)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)
                     """,
-                    (old_ts, old_ts),
+                    rows,
                 )
-            for i in range(AUTO_CAPTURE_MAX_ROWS + 5):
-                store.add(f"Err {i}", f"failure {i}", category="auto_capture")
+
+            store.add("Err latest", "failure latest", category="auto_capture")
 
             stats = store.stats()
             self.assertEqual(stats["by_category"].get("auto_capture", 0), AUTO_CAPTURE_MAX_ROWS)

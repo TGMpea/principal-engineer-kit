@@ -4,7 +4,13 @@ All notable changes to `principal-engineer` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-05
+
+### Added (M6 - Polish, Docs & Examples)
+- Added [docs/adding-an-adapter.md](docs/adding-an-adapter.md) and [docs/troubleshooting.md](docs/troubleshooting.md).
+- Added [examples/](examples/README.md) with a clean customizable config template (`game-engine-config.example.json`).
+- Polished `README.md` with full CLI reference, 5-minute quick start, and honest per-agent matrix.
+- Sped up the `auto_capture` TTL/max-row pruning test using single-transaction seeding.
 
 ### Added (M4 - Native Desktop Control Panel)
 - Compact native `tkinter` desktop window (`python principal.py panel`) with zero open ports or web dependencies (`panel/app.py`).

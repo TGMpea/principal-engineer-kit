@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "scope": "global",
+  "feasibility_strictness": "usually",
+  "agents": {
+    "claude-code": {
+      "enabled": true,
+      "features": [
+        "memory",
+        "plan-persistence",
+        "discipline",
+        "feasibility-gate",
+        "research"
+      ]
+    },
+    "codex": {
+      "enabled": true,
+      "features": [
+        "memory",
+        "plan-persistence",
+        "discipline",
+        "feasibility-gate",
+        "research"
+      ]
+    },
+    "antigravity": {
+      "enabled": true,
+      "features": [
+        "memory",
+        "plan-persistence",
+        "discipline",
+        "feasibility-gate",
+        "research"
+      ]
+    }
+  },
+  "budgets": {
+    "always_on_tokens": 350,
+    "module_max_lines": 40,
+    "core_memory_max_lines": 20,
+    "index_max_lines": 40,
+    "handoff_max_lines": 30,
+    "search_result_tokens": 400
+  },
+  "research": {
+    "enabled": true,
+    "provider": "duckduckgo",
+    "max_requests_per_task": 10,
+    "cache_ttl_hours": 24,
+    "preferred_sources": [
+      "docs.python.org",
+      "developer.mozilla.org",
+      "create.roblox.com",
+      "devforum.roblox.com"
+    ]
+  },
+  "verify": {
+    "patterns_block_stop": false
+  }
+}

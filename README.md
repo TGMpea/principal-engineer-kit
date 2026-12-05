@@ -2,22 +2,57 @@
 
 > Make AI coding agents work like a real engineer — remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Current Status:** `M4 Complete` (installer, offline SQLite+FTS5 memory MCP, context tools, discipline & 3-level feasibility gate skills, `principal verify`, optional cached web research MCP, and compact native desktop control panel implemented & tested; M6 docs/polish follows).
+**Status:** `v0.1.0` (`M0–M6 Complete` · Windows, macOS & Linux · Python 3.10+ standard library only)
 
 ## Why This Exists
 
-- **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store shared across all installed agents, with only a tiny core loaded at startup.
+- **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store (`~/.principal/memory.db`) shared across all installed agents, with only a tiny core loaded at startup.
 - **Keep context cheap:** Plans split into small task cards plus one overwritten handoff note; hooks and scripts handle saving, repo mapping, and log trimming at near-zero LLM token cost.
 - **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks.
-- **Local-first & offline:** Memory, planning, repo mapping, and output trimming run 100% offline with zero external Python packages.
+- **Local-first & offline:** Memory, planning, repo mapping, verification, and the desktop control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
 
 ## Supported Agents (v1)
 
-| Agent | Rules & Skills | Persistent Memory (MCP) | Lifecycle Enforcement | Notes |
+| Agent | Rules & Skills | Persistent Memory & Research (MCP) | Lifecycle Enforcement | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | Native plugin bundle (`rules/AGENTS.md` + `skills/`) | Stdio MCP (`mcp_config.json`) | **Hook-enforced** (`Stop`, `SessionStart`, `PreToolUse`, `PostToolUse`) | Isolated plugin install/uninstall |
-| **Claude Code** | `~/.claude/CLAUDE.md` + `~/.claude/skills/` | Stdio MCP (`claude mcp add` / `~/.claude.json`) | **Hook-enforced** (`Stop`, `SessionStart` post-compact, `PreCompact`) | Re-injects context after compaction |
-| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Conditional / Advisory** (`hooks` flag verified in M0; live `Stop` blocking verified in M1) | Degrades cleanly to advisory if blocking is unsupported |
+| **Antigravity** | Native plugin bundle (`rules/AGENTS.md` + `skills/`) | Stdio MCP (`mcp_config.json`) | **Hook-enforced** (`Stop`, `SessionStart`, `PostToolUse`) | Isolated plugin install/uninstall |
+| **Claude Code** | `~/.claude/CLAUDE.md` + `~/.claude/skills/` | Stdio MCP (`claude mcp add-json` / `~/.claude.json`) | **Hook-enforced** (`Stop`, `SessionStart` post-compact, `PreCompact`, `PostToolUse`) | Re-injects context after compaction |
+| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Advisory** | Hooks flag tracked; `Stop` blocking degrades honestly to advisory |
+
+## 5-Minute Quick Start
+
+Requirements: **Python 3.10+** (standard library only, no `pip install` needed).
+
+```bash
+# 1. Preview every file that would be touched
+python principal.py install --dry-run
+
+# 2. Install once globally for all detected agents (or add --scope project)
+python principal.py install
+
+# 3. Open the compact desktop control panel (toggles, Feasibility Gate, memory, keys)
+python principal.py panel
+
+# 4. Check per-agent status, drift, FTS5 availability, and Python path health
+python principal.py status
+
+# 5. Cleanly revert every change using saved backups
+python principal.py uninstall
+```
+
+## CLI Commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `principal install` / `update` | Install or update enabled features (`--dry-run`, `--scope global\|project`, `--config`) |
+| `principal status` | Inspect agent detection, enforcement mode, drift, FTS5, and Python path validity |
+| `principal uninstall` | Revert generated blocks, skills, hooks, and MCP registrations cleanly |
+| `principal panel` | Open the native `tkinter` desktop control panel (zero open ports) |
+| `principal verify` | Check `budgets`, card `evidence`, git-diff `patterns`, and manifest `integrity` |
+| `principal mem <cmd>` | CLI access to `search`, `add`, `supersede`, `core`, and `stats` |
+| `principal handoff` / `repomap` / `run` | Overwrite `.principal/plan/handoff.md`, build symbol map, or trim long logs |
+| `principal research <cmd>` | Optional cached `search`, SSRF-safe clean Markdown `read`, and `stats` |
+| `principal budgets` | Measure and verify token and line-count budgets |
 
 ## Token Budget Targets
 
@@ -29,35 +64,13 @@
 | Handoff note (`handoff.md`) | <= 30 lines (overwritten, never appended) |
 | One memory search lookup | <= 400 tokens (max 5 short snippets) |
 
-## Quick Start (M1/M2)
+## Documentation & Guides
 
-Requirements: **Python 3.10+** (standard library only, no `pip install` needed).
-
-```bash
-# Preview every file that would be touched
-python principal.py install --dry-run
-
-# Install once globally for all detected agents
-python principal.py install
-
-# Open the compact native desktop control panel (toggles, Feasibility Gate, memory, keys)
-python principal.py panel
-
-# Check per-agent status, enforcement mode, and runtime health
-python principal.py status
-
-# Verify token budgets, card evidence, forbidden patterns, and install integrity
-python principal.py verify --checks all
-
-# Cleanly revert every change using saved backups
-python principal.py uninstall
-```
-
-## Guarantees
-
-- **Idempotent & reversible:** First-edit backups, SHA-256 manifest, reference-counted shared paths, and one-command uninstall.
-- **Never overwrites user text:** Generated blocks live inside explicit markers; everything outside is untouched.
-- **Offline & private:** Zero telemetry, zero cloud memory, zero embedding APIs, and automatic refusal to store secrets in memory.
+- [Adding a New Agent Adapter](docs/adding-an-adapter.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Architecture Decisions Log](docs/decisions.md)
+- [Optional Config Examples](examples/README.md)
+- [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
