@@ -20,7 +20,7 @@ All tests must pass on Linux, macOS, and Windows (including paths containing spa
 
 ## Adding a New Agent Adapter
 
-1. Copy the base adapter contract in `adapters/base.py` (introduced in M1).
+1. Copy the base adapter contract in `principal_engineer/adapters/base.py` (introduced in M1).
 2. Document verified config paths, skill directories, MCP config format, and hook capabilities with official source links and date.
 3. Implement `detect()`, `plan_install(config)`, and `plan_uninstall(manifest)` returning pure file/command operations so `--dry-run` works automatically.
 4. Add unit tests covering fresh install, idempotent re-install, dry-run, user-content preservation, and uninstall.

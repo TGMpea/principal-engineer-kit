@@ -4,6 +4,16 @@ All notable changes to `principal-engineer` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Code now lives in the installable `principal_engineer/` package (`pyproject.toml`, console script `principal`).
+- Hooks and MCP servers register as `python -m principal_engineer.<module>`, so installs survive deleting the clone.
+
+### Added
+- Claude Code plugin + single-plugin marketplace (`.claude-plugin/`, `hooks/`, `.mcp.json`, `bin/`, generated `skills/`); `claude plugin validate .` passes.
+- `principal doctor`: status checks with an actionable fix per problem.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added (M6 - Polish, Docs & Examples)
@@ -13,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sped up the `auto_capture` TTL/max-row pruning test using single-transaction seeding.
 
 ### Added (M4 - Native Desktop Control Panel)
-- Compact native `tkinter` desktop window (`python principal.py panel`) with zero open ports or web dependencies (`panel/app.py`).
+- Compact native `tkinter` desktop window (`principal panel`) with zero open ports or web dependencies (`panel/app.py`).
 - UI-independent `PanelController` (`panel/controller.py`) for Feature × Agent toggling, 3-level Feasibility Gate selector (`Occasionally`, `Usually [Recommended]`, `Always`), one-click Preview & Apply, memory search/promote/delete, and masked API key management (`secrets.json`).
 
 ### Added (M3 - Optional Web Research MCP)

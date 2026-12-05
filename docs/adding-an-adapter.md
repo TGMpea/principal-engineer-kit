@@ -1,6 +1,6 @@
 # Adding a New Agent Adapter
 
-Adding support for another AI coding agent takes one small class implementing `BaseAdapter` in `adapters/base.py`.
+Adding support for another AI coding agent takes one small class implementing `BaseAdapter` in `principal_engineer/adapters/base.py`.
 
 ## 1. Verify Official Docs First
 
@@ -12,7 +12,7 @@ Before writing code, document the target agent's current paths and capabilities 
 
 ## 2. Implement `BaseAdapter`
 
-Create `adapters/<agent_name>.py` and subclass `BaseAdapter`:
+Create `principal_engineer/adapters/<agent_name>.py` and subclass `BaseAdapter`:
 
 1. **Metadata:** Set `name`, `tested_version`, `doc_verified_date`, and `enforcement_mode` (`"Hook-enforced"` or `"Advisory"` — never overclaim enforcement).
 2. **`detect(home_dir, project_dir, env)`:** Check standard config directories, environment overrides, and `shutil.which(...)`. Return `AdapterStatus(..., present=False)` cleanly when absent.
@@ -24,7 +24,7 @@ Create `adapters/<agent_name>.py` and subclass `BaseAdapter`:
 
 ## 3. Register & Test
 
-1. Add an instance to `ALL_ADAPTERS` in `adapters/__init__.py`.
+1. Add an instance to `ALL_ADAPTERS` in `principal_engineer/adapters/__init__.py`.
 2. Add isolated temp-directory tests in `tests/` verifying:
    - Absent agent skips cleanly without error
    - `--dry-run` performs zero writes

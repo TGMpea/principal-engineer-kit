@@ -44,6 +44,15 @@ principal status
 principal uninstall
 ```
 
+### Claude Code only: plugin install
+
+```text
+/plugin marketplace add TGMpea/principal-engineer-kit
+/plugin install principal-engineer@principal-engineer
+```
+
+Needs `python` (or `python3`) on PATH. Do not combine with `principal install` for Claude Code, or hooks run twice. Codex and Antigravity use `principal install`. After editing `features/`, run `python -m principal_engineer.tools.plugin_sync` to refresh `skills/` (a test fails if it is stale).
+
 ## CLI Commands
 
 | Command | Purpose |

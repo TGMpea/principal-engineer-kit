@@ -80,6 +80,7 @@ def handle_hook_event(
     payload: dict[str, Any],
     data_dir: Path,
     project_dir: Path | None = None,
+    with_rules: bool = False,
 ) -> tuple[int, dict[str, Any] | str | None]:
     """Process one normalized hook event; return `(exit_code, output_payload)`."""
     norm = normalize_hook_payload(agent, event, payload)
@@ -98,6 +99,9 @@ def handle_hook_event(
             else ""
         )
         msg_parts = ["[Principal Engineer] Session context loaded."]
+        if with_rules:
+            rules_path = _PACKAGE_ROOT / "features" / "core-bootstrap" / "AGENTS.snippet.md"
+            msg_parts.append(rules_path.read_text(encoding="utf-8").strip())
         if core_text and core_text != "(Core memory is empty.)":
             msg_parts.append(core_text)
         if handoff_text:
@@ -189,12 +193,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--data-dir", default=str(Path.home() / ".principal"))
     parser.add_argument("--project-dir", default=None)
+    parser.add_argument(
+        "--with-rules",
+        action="store_true",
+        help="Inject the core bootstrap rules at session start (for plugins, which cannot ship CLAUDE.md).",
+    )
     args = parser.parse_args(argv)
 
     payload = _read_stdin_payload()
     proj = Path(args.project_dir) if args.project_dir else None
     code, out = handle_hook_event(
-        args.agent, args.event, payload, Path(args.data_dir), project_dir=proj
+        args.agent, args.event, payload, Path(args.data_dir), project_dir=proj, with_rules=args.with_rules
     )
     if isinstance(out, dict):
         sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")

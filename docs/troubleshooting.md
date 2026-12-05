@@ -2,7 +2,7 @@
 
 ## 1. `principal status` reports a broken or stale Python path
 If you upgraded Python or deleted a virtual environment that `principal install` originally ran from, hooks and MCP servers will fail to launch.
-- **Fix:** Run `python principal.py update` using your base system Python interpreter. The installer updates `manifest.json` and all registered hook/MCP paths atomically.
+- **Fix:** Run `principal doctor`, then `principal update` (re-install with `pipx install --force principal-engineer` if the interpreter moved). The installer updates `manifest.json` and all registered hook/MCP paths atomically.
 
 ## 2. Windows `python3` alias opens Microsoft Store
 `principal-engineer` records `sys.executable` (the exact running Python binary) inside hook and MCP configs rather than relying on `python3` in `PATH`, and invokes scripts directly without shell syntax (`cmd`/`PowerShell`). If you ever see a Store prompt when typing `python` manually, install Python 3.10+ from python.org or disable the App Execution Alias in Windows Settings.
@@ -18,7 +18,7 @@ If your system's Python/SQLite build omits the FTS5 extension, `MemoryStore` aut
 
 ## 5. `principal status` or `principal verify` reports drift
 Drift means a generated skill copy or managed config file was edited by hand after installation.
-- **Fix:** Re-run `python principal.py install` (or click **Preview & Apply** in `principal panel`) to restore managed files cleanly, or inspect the diff first with `python principal.py install --dry-run`.
+- **Fix:** Re-run `principal install` (or click **Preview & Apply** in `principal panel`) to restore managed files cleanly, or inspect the diff first with `principal install --dry-run`.
 
 ## 6. Antigravity plugin changes not appearing
 Antigravity loads plugins from `~/.gemini/config/plugins/principal-engineer/` (or `.agents/plugins/principal-engineer/` in `--scope project`).
@@ -28,4 +28,4 @@ Antigravity loads plugins from `~/.gemini/config/plugins/principal-engineer/` (o
 Modern Codex CLI versions require one-time trust confirmation for local hooks. Confirm the prompt inside Codex TUI when shown; if your Codex setup does not run or block on `Stop` hooks, `principal status` already labels Codex as `Advisory` and memory/skills continue working normally.
 
 ## 8. Cleanly reverting everything
-Run `python principal.py uninstall` (add `--scope project` if installed at project scope). Every original file modified by the installer was backed up once under `~/.principal/backups/` before first edit.
+Run `principal uninstall` (add `--scope project` if installed at project scope). Every original file modified by the installer was backed up once under `~/.principal/backups/` before first edit.

@@ -23,7 +23,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 **Reason:** Built-in Antigravity plugin specs load `rules/AGENTS.md`, `skills/`, `hooks.json`, and `mcp_config.json` from one folder, making uninstall a single clean removal.
 
 ## D006 — Custom Zero-Dependency SQLite + FTS5 MCP Server
-**Decision:** Build our own ~250-line stdio MCP server (`memory/mcp_server.py`) backed by one `~/.principal/memory.db` with `project`/`_global` tags, 4 tiny tools, secret refusal, and `setup_fact` priority.
+**Decision:** Build our own ~250-line stdio MCP server (`principal_engineer/memory/mcp_server.py`) backed by one `~/.principal/memory.db` with `project`/`_global` tags, 4 tiny tools, secret refusal, and `setup_fact` priority.
 **Reason:** Existing OSS memory candidates lack Antigravity verification and Windows guarantees; a tiny stdlib server guarantees 3-OS parity, ~300-token schema overhead, and 30-day/500-row `auto_capture` TTL pruning.
 
 ## D007 — Safe Config Edits & Runtime Path Staleness Checks
