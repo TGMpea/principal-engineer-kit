@@ -41,8 +41,10 @@
   },
   "research": {
     "enabled": false,
-    "provider": null,
-    "max_requests_per_task": 10
+    "provider": "duckduckgo",
+    "max_requests_per_task": 10,
+    "cache_ttl_hours": 24,
+    "preferred_sources": []
   },
   "verify": {
     "patterns_block_stop": false

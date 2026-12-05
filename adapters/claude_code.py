@@ -192,37 +192,47 @@ class ClaudeCodeAdapter(BaseAdapter):
             )
         )
 
+        mcp_specs: dict[str, dict[str, object]] = {}
         if "memory" in enabled_features:
-            mcp_spec = {
+            mcp_specs[MCP_SERVER_NAME] = {
                 "type": "stdio",
                 "command": python_exe,
                 "args": [str(mcp_server), "--data-dir", str(data_dir)],
             }
+        if "research" in enabled_features:
+            mcp_specs["principal-research"] = {
+                "type": "stdio",
+                "command": python_exe,
+                "args": [str(repo_root / "research" / "mcp_server.py"), "--data-dir", str(data_dir)],
+            }
+
+        if mcp_specs:
             fallback_op = FileOperation(
                 path=mcp_file,
                 kind="json_merge",
                 json_section="mcpServers",
-                json_items={MCP_SERVER_NAME: mcp_spec},
-                description=f"Register {MCP_SERVER_NAME} atomically in {mcp_file.name}",
+                json_items=mcp_specs,
+                description=f"Register {', '.join(mcp_specs)} atomically in {mcp_file.name}",
             )
             claude_bin = shutil.which("claude")
             # Prefer Claude's own CLI when operating on the real live user home.
             if claude_bin and home_dir == Path.home() and scope == "global":
-                plan.command_ops.append(
-                    CommandOperation(
-                        args=(
-                            claude_bin,
-                            "mcp",
-                            "add-json",
-                            "--scope",
-                            "user",
-                            MCP_SERVER_NAME,
-                            json.dumps(mcp_spec),
-                        ),
-                        description="Register principal-memory via `claude mcp add-json`",
-                        fallback_file_op=fallback_op,
+                for srv_name, srv_spec in mcp_specs.items():
+                    plan.command_ops.append(
+                        CommandOperation(
+                            args=(
+                                claude_bin,
+                                "mcp",
+                                "add-json",
+                                "--scope",
+                                "user",
+                                srv_name,
+                                json.dumps(srv_spec),
+                            ),
+                            description=f"Register {srv_name} via `claude mcp add-json`",
+                            fallback_file_op=fallback_op,
+                        )
                     )
-                )
             else:
                 plan.file_ops.append(fallback_op)
 
@@ -268,18 +278,19 @@ class ClaudeCodeAdapter(BaseAdapter):
             path=mcp_file,
             kind="remove_json",
             json_section="mcpServers",
-            json_remove_prefix=MCP_SERVER_NAME,
-            description=f"Remove {MCP_SERVER_NAME} from {mcp_file.name}",
+            json_remove_prefix="principal-",
+            description=f"Remove principal-* MCP servers from {mcp_file.name}",
         )
         claude_bin = shutil.which("claude")
         if claude_bin and home_dir == Path.home() and scope == "global":
-            plan.command_ops.append(
-                CommandOperation(
-                    args=(claude_bin, "mcp", "remove", "--scope", "user", MCP_SERVER_NAME),
-                    description="Remove principal-memory via `claude mcp remove`",
-                    fallback_file_op=fallback_rm,
+            for srv_name in (MCP_SERVER_NAME, "principal-research"):
+                plan.command_ops.append(
+                    CommandOperation(
+                        args=(claude_bin, "mcp", "remove", "--scope", "user", srv_name),
+                        description=f"Remove {srv_name} via `claude mcp remove`",
+                        fallback_file_op=fallback_rm,
+                    )
                 )
-            )
         else:
             plan.file_ops.append(fallback_rm)
         return plan

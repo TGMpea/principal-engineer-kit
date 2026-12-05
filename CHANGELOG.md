@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added (M3 - Optional Web Research MCP)
+- Canonical `principal-research` skill (`features/research/SKILL.md`, 12 lines).
+- Stdlib-only `research/` package: `ResearchCache` (SQLite WAL + 24h SHA-256 cache + ToS-safe metadata-only mode for Brave + per-task request cap), SSRF-safe clean HTML-to-Markdown `reader.py`, keyless DuckDuckGo default + optional Exa/Brave/Tavily `providers.py`, and `principal-research` stdio MCP server (`web_search`, `web_read`).
+- Adapter & CLI integration (`principal research <search|read|stats>`).
+
 ### Added (M2 - Engineering Discipline, Feasibility Gate & Verify)
 - Canonical `principal-discipline` and `principal-feasibility-gate` skills (`<= 40` lines each), with 3-level strictness rendering (`occasionally`, `usually`, `always`).
 - Modular `principal verify` CLI (`budgets`, `evidence`, `patterns`, `integrity`) with `# principal-ignore` opt-out and git-diff line scanning.

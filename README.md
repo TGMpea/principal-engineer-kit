@@ -2,7 +2,7 @@
 
 > Make AI coding agents work like a real engineer — remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Current Status:** `M2 Complete` (installer, offline SQLite+FTS5 memory MCP, context tools, discipline & 3-level feasibility gate skills, and `principal verify` + `Stop` hook gate implemented & tested; M3 web research and M4 control panel follow).
+**Current Status:** `M3 Complete` (installer, offline SQLite+FTS5 memory MCP, context tools, discipline & 3-level feasibility gate skills, `principal verify`, and optional cached web research MCP implemented & tested; M4 localhost control panel and M6 polish follow).
 
 ## Why This Exists
 

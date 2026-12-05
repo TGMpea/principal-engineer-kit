@@ -11,6 +11,7 @@ from typing import Sequence
 from memory.core import CoreMemoryManager
 from memory.secrets import SecretRefusedError
 from memory.store import VALID_CATEGORIES, MemoryStore
+from research.mcp_server import ResearchMCPServer
 from tools.budgets import measure_token_report
 from tools.handoff import build_handoff
 from tools.installer import Installer
@@ -98,6 +99,18 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_vf.add_argument("--files", nargs="*", default=None, help="Explicit files for pattern scan.")
     p_vf.add_argument("--json", action="store_true")
+
+    p_res = sub.add_parser("research", help="Cached web search, clean reader, and request stats.")
+    res_sub = p_res.add_subparsers(dest="res_cmd", required=True)
+    p_rs = res_sub.add_parser("search", help="Run cached web search.")
+    p_rs.add_argument("query")
+    p_rs.add_argument("--max-results", type=int, default=5)
+    p_rs.add_argument("--task-id", default="cli")
+    p_rr = res_sub.add_parser("read", help="Fetch and clean a public URL to Markdown.")
+    p_rr.add_argument("url")
+    p_rr.add_argument("--focus", default="")
+    p_rr.add_argument("--task-id", default="cli")
+    res_sub.add_parser("stats", help="Show research cache and request statistics.")
 
     return parser
 
@@ -213,6 +226,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         code, trimmed, _log = run_trimmed(cmd, log_dir=project_dir / ".principal" / "logs", cwd=project_dir)
         sys.stdout.write(trimmed)
         return code
+
+    if args.command == "research":
+        srv = ResearchMCPServer(data_dir)
+        try:
+            if args.res_cmd == "search":
+                print(
+                    json.dumps(
+                        srv.web_search(
+                            args.query, max_results=args.max_results, task_id=args.task_id
+                        ),
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                )
+                return 0
+            if args.res_cmd == "read":
+                print(
+                    json.dumps(
+                        srv.web_read(args.url, focus_query=args.focus, task_id=args.task_id),
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                )
+                return 0
+            if args.res_cmd == "stats":
+                print(json.dumps(srv.cache.stats(), indent=2, ensure_ascii=False))
+                return 0
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     if args.command == "verify":
         raw_checks = [c.strip() for c in args.checks.split(",") if c.strip()]

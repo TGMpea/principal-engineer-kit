@@ -143,6 +143,31 @@ class CodexAdapter(BaseAdapter):
                 )
             )
 
+        if "research" in enabled_features:
+            res_server = repo_root / "research" / "mcp_server.py"
+            res_args = ", ".join(
+                [
+                    _toml_string(str(res_server)),
+                    _toml_string("--data-dir"),
+                    _toml_string(str(data_dir)),
+                ]
+            )
+            res_toml = (
+                "[mcp_servers.principal_research]\n"
+                f"command = {_toml_string(python_exe)}\n"
+                f"args = [{res_args}]\n"
+            )
+            plan.file_ops.append(
+                FileOperation(
+                    path=cfg_dir / "config.toml",
+                    kind="marked_block",
+                    content=res_toml,
+                    block_id="mcp_research",
+                    marker_style="toml",
+                    description="Register principal_research MCP server in Codex config.toml",
+                )
+            )
+
         plan.notes.append(
             "Codex enforcement is labeled Advisory until Stop-hook blocking is live-verified."
         )
@@ -182,6 +207,15 @@ class CodexAdapter(BaseAdapter):
                 block_id="mcp_memory",
                 marker_style="toml",
                 description="Remove principal_memory block from Codex config.toml",
+            )
+        )
+        plan.file_ops.append(
+            FileOperation(
+                path=cfg_dir / "config.toml",
+                kind="remove_block",
+                block_id="mcp_research",
+                marker_style="toml",
+                description="Remove principal_research block from Codex config.toml",
             )
         )
         return plan

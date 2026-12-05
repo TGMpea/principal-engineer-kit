@@ -125,21 +125,24 @@ class AntigravityAdapter(BaseAdapter):
                 )
             )
 
+        mcp_servers: dict[str, object] = {}
         if "memory" in enabled_features:
-            mcp_cfg = {
-                "mcpServers": {
-                    "principal-memory": {
-                        "command": python_exe,
-                        "args": [str(mcp_server), "--data-dir", str(data_dir)],
-                    }
-                }
+            mcp_servers["principal-memory"] = {
+                "command": python_exe,
+                "args": [str(mcp_server), "--data-dir", str(data_dir)],
             }
+        if "research" in enabled_features:
+            mcp_servers["principal-research"] = {
+                "command": python_exe,
+                "args": [str(repo_root / "research" / "mcp_server.py"), "--data-dir", str(data_dir)],
+            }
+        if mcp_servers:
             plan.file_ops.append(
                 FileOperation(
                     path=plugin_root / "mcp_config.json",
                     kind="copy_file",
-                    content=json.dumps(mcp_cfg, indent=2) + "\n",
-                    description="Register Antigravity plugin stdio memory MCP",
+                    content=json.dumps({"mcpServers": mcp_servers}, indent=2) + "\n",
+                    description="Register Antigravity plugin stdio MCP servers",
                 )
             )
 
