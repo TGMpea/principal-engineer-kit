@@ -14,7 +14,8 @@ from principal_engineer.memory.store import VALID_CATEGORIES, MemoryStore
 from principal_engineer.research.mcp_server import ResearchMCPServer
 from principal_engineer.tools.budgets import measure_token_report
 from principal_engineer.tools.handoff import build_handoff
-from principal_engineer.tools.installer import Installer, is_package_installed
+from principal_engineer.adapters.base import is_package_installed
+from principal_engineer.tools.installer import Installer
 from principal_engineer.tools.repomap import generate_repomap
 from principal_engineer.tools.trim_run import run_trimmed
 from principal_engineer.tools.verify import ALL_CHECKS, run_verify
@@ -24,8 +25,8 @@ def _doctor_fixes(st: dict) -> list[str]:
     fixes: list[str] = []
     if not is_package_installed():
         fixes.append(
-            "Package not installed: hooks/MCP use `python -m principal_engineer...`. "
-            "Run `pipx install .` (or `pip install -e .`) from the repo, then `principal update`."
+            "Running from an uninstalled checkout: hooks/MCP point at this folder. "
+            "Run `pipx install .` (or `pip install -e .`), then `principal update` for a durable install."
         )
     if not st["python_ok"]:
         fixes.append(f"Python path broken ({st['python_detail']}): reinstall, then run `principal update`.")

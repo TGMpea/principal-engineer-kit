@@ -68,18 +68,44 @@ HOOK_MODULE = "principal_engineer.tools.hook_runner"
 MEMORY_MCP_MODULE = "principal_engineer.memory.mcp_server"
 RESEARCH_MCP_MODULE = "principal_engineer.research.mcp_server"
 
+_RUN_SCRIPT = Path(__file__).resolve().parent.parent / "_run.py"
+
+
+def is_package_installed() -> bool:
+    """True when `principal-engineer` is really installed (pip/pipx/editable), so `python -m` resolves.
+
+    Only `.dist-info` metadata counts: a stray `*.egg-info` left in a source checkout by a build
+    would otherwise look installed whenever the checkout root is on `sys.path`.
+    """
+    from importlib import metadata
+
+    try:
+        dist = metadata.distribution("principal-engineer")
+    except metadata.PackageNotFoundError:
+        return False
+    meta_dir = getattr(dist, "_path", None)
+    return meta_dir is None or str(meta_dir).endswith(".dist-info")
+
+
+def module_launch_args(module: str) -> list[str]:
+    """Interpreter arguments that start `module`: `-m` when installed, else the checkout launcher."""
+    if is_package_installed():
+        return ["-m", module]
+    return [str(_RUN_SCRIPT), module]
+
 
 def build_hook_command(python_exe: str, agent: str, event: str, data_dir: Path) -> str:
-    """Build a portable hook invocation (`python -m ...`) that survives clone deletion."""
+    """Build a portable hook invocation without shell syntax."""
+    launch = " ".join(quote_cmd_arg(a) for a in module_launch_args(HOOK_MODULE))
     return (
-        f"{quote_cmd_arg(python_exe)} -m {HOOK_MODULE} "
+        f"{quote_cmd_arg(python_exe)} {launch} "
         f"--agent {agent} --event {event} --data-dir {quote_cmd_arg(str(data_dir))}"
     )
 
 
 def mcp_args(module: str, data_dir: Path) -> list[str]:
     """Arguments for launching an MCP server module with `python_exe`."""
-    return ["-m", module, "--data-dir", str(data_dir)]
+    return [*module_launch_args(module), "--data-dir", str(data_dir)]
 
 
 STRICTNESS_RULES: dict[str, str] = {

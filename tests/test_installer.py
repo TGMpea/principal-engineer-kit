@@ -176,3 +176,19 @@ class TestBomTolerance(unittest.TestCase):
             self.assertEqual(merged["theme"], "dark")
             self.assertIn("hooks", merged)
             inst.uninstall(scope="project")
+
+
+class TestInstallDetection(unittest.TestCase):
+    def test_stray_egg_info_is_not_treated_as_installed(self) -> None:
+        from principal_engineer.adapters.base import is_package_installed, module_launch_args
+
+        with tempfile.TemporaryDirectory() as tmp:
+            egg = Path(tmp) / "principal_engineer.egg-info"
+            egg.mkdir()
+            (egg / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: principal-engineer\nVersion: 0.1.0\n", encoding="utf-8")
+            sys.path.insert(0, tmp)
+            try:
+                self.assertFalse(is_package_installed())
+                self.assertTrue(module_launch_args("x.y")[0].endswith("_run.py"))
+            finally:
+                sys.path.remove(tmp)

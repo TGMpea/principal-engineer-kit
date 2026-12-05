@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from principal_engineer.adapters import ALL_ADAPTERS
-from principal_engineer.adapters.base import CommandOperation, FileOperation
+from principal_engineer.adapters.base import CommandOperation, FileOperation, is_package_installed
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.tools.file_ops import (
     atomic_write_text,
@@ -28,17 +28,6 @@ from principal_engineer.tools.file_ops import (
 )
 
 MANAGED_TAG = "principal-engineer"
-
-
-def is_package_installed() -> bool:
-    """True when `principal-engineer` is installed (pip/pipx/editable), so `python -m` hooks resolve."""
-    from importlib import metadata
-
-    try:
-        metadata.distribution("principal-engineer")
-        return True
-    except metadata.PackageNotFoundError:
-        return False
 
 
 def _utc_iso() -> str:
@@ -225,8 +214,9 @@ class Installer:
 
         if not is_package_installed():
             notes.append(
-                "Warning: package not installed; hooks and MCP use `python -m principal_engineer...` "
-                "and will fail. Run `pipx install .` or `pip install -e .` first."
+                "Running from an uninstalled checkout; hooks and MCP point at this folder "
+                "and stop working if it moves. For a durable install run `pipx install .`, "
+                "then `principal update`."
             )
         elif is_venv_python(self.python_exe):
             notes.append(
