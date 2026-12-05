@@ -192,3 +192,34 @@ class TestInstallDetection(unittest.TestCase):
                 self.assertTrue(module_launch_args("x.y")[0].endswith("_run.py"))
             finally:
                 sys.path.remove(tmp)
+
+
+class TestSharedRulesBlock(unittest.TestCase):
+    def test_project_scope_loads_rules_once_for_antigravity_and_codex(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            proj = base / "proj"
+            proj.mkdir()
+            (proj / ".agents").mkdir()  # makes Antigravity detected
+            inst = Installer(PKG_ROOT, data_dir=base / "d", home_dir=base / "h", project_dir=proj, env={})
+            stale = proj / ".agents" / "plugins" / "principal-engineer" / "rules" / "AGENTS.md"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("old", encoding="utf-8")
+            inst.install(scope="project")
+            agents_md = (proj / "AGENTS.md").read_text(encoding="utf-8")
+            self.assertEqual(agents_md.count("PRINCIPAL:BEGIN id=core"), 1)
+            self.assertFalse((proj / ".agents" / "plugins" / "principal-engineer" / "rules" / "AGENTS.md").exists())
+            inst.install(scope="project")  # idempotent
+            self.assertEqual((proj / "AGENTS.md").read_text(encoding="utf-8").count("PRINCIPAL:BEGIN"), 1)
+            inst.uninstall(scope="project")
+            self.assertNotIn("PRINCIPAL:BEGIN", (proj / "AGENTS.md").read_text(encoding="utf-8") if (proj / "AGENTS.md").exists() else "")
+
+    def test_global_scope_keeps_plugin_rules_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            inst = Installer(PKG_ROOT, data_dir=base / "d", home_dir=base / "h", project_dir=base / "p", env={})
+            (base / "p").mkdir()
+            (base / "h" / ".gemini" / "config").mkdir(parents=True)  # makes Antigravity detected
+            inst.install(scope="global")
+            rules = base / "h" / ".gemini" / "config" / "plugins" / "principal-engineer" / "rules" / "AGENTS.md"
+            self.assertTrue(rules.exists())

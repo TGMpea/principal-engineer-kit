@@ -258,6 +258,21 @@ class Installer:
                     file_ops.append(cmd_op.fallback_file_op)
 
             for op in file_ops:
+                if op.kind == "remove_file":
+                    # Cleanup of a file an older version wrote; nothing to do when absent.
+                    if op.path.exists():
+                        changes.append(
+                            {
+                                "agent": agent_name,
+                                "action": "delete",
+                                "target": str(op.path),
+                                "description": op.description,
+                            }
+                        )
+                        if not dry_run:
+                            op.path.unlink()
+                            manifest["files"].pop(str(op.path), None)
+                    continue
                 # Re-read target immediately before computing diff/writing (race safety).
                 existed = op.path.exists()
                 current_text = (

@@ -104,14 +104,35 @@ class AntigravityAdapter(BaseAdapter):
                 description="Write Antigravity native plugin manifest",
             )
         )
-        plan.file_ops.append(
-            FileOperation(
-                path=plugin_root / "rules" / "AGENTS.md",
-                kind="copy_file",
-                content=snippet_text,
-                description="Write Antigravity plugin bootstrap rules",
+        if scope == "project":
+            # Antigravity reads the project-root AGENTS.md, which Codex also uses. Sharing one
+            # marked block (id "core") keeps a single copy instead of loading the rules twice.
+            plan.file_ops.append(
+                FileOperation(
+                    path=project_dir / "AGENTS.md",
+                    kind="marked_block",
+                    content=snippet_text,
+                    block_id="core",
+                    marker_style="md",
+                    description="Upsert core bootstrap block in project AGENTS.md (shared with Codex)",
+                )
             )
-        )
+            plan.file_ops.append(
+                FileOperation(
+                    path=plugin_root / "rules" / "AGENTS.md",
+                    kind="remove_file",
+                    description="Remove duplicate plugin rules file (project AGENTS.md is used)",
+                )
+            )
+        else:
+            plan.file_ops.append(
+                FileOperation(
+                    path=plugin_root / "rules" / "AGENTS.md",
+                    kind="copy_file",
+                    content=snippet_text,
+                    description="Write Antigravity plugin bootstrap rules",
+                )
+            )
 
         for skill_name, skill_src in selected_skill_dirs(repo_root, enabled_features):
             rendered = render_skill_content(
@@ -216,6 +237,16 @@ class AntigravityAdapter(BaseAdapter):
                     path=plugin_root / rel,
                     kind="remove_file",
                     description=f"Remove Antigravity plugin file {rel}",
+                )
+            )
+        if scope == "project":
+            plan.file_ops.append(
+                FileOperation(
+                    path=project_dir / "AGENTS.md",
+                    kind="remove_block",
+                    block_id="core",
+                    marker_style="md",
+                    description="Remove shared Principal Engineer block from project AGENTS.md",
                 )
             )
         return plan
