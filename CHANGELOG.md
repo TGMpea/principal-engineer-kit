@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Codex adapter writes `hooks.json` (`Stop` + `SessionStart`); label stays Advisory until a live block is seen.
+- `principal status` warns when an installed agent CLI differs from the tested major.minor; `status --prune` drops manifest entries for vanished files.
+
 ### Changed
+- `verify.feasibility_required` defaults to `true`: an active task card without a filled `feasibility.md` now blocks Stop.
 - Code now lives in the installable `principal_engineer/` package (`pyproject.toml`, console script `principal`).
 - Hooks and MCP servers register as `python -m principal_engineer.<module>`, so installs survive deleting the clone.
 

@@ -17,7 +17,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | Native plugin bundle (`rules/AGENTS.md` + `skills/`) | Stdio MCP (`mcp_config.json`) | **Hook-enforced** (`Stop`, `SessionStart`, `PostToolUse`) | Isolated plugin install/uninstall |
 | **Claude Code** | `~/.claude/CLAUDE.md` + `~/.claude/skills/` | Stdio MCP (`claude mcp add-json` / `~/.claude.json`) | **Hook-enforced** (`Stop`, `SessionStart` post-compact, `PreCompact`, `PostToolUse`) | Re-injects context after compaction |
-| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Advisory** | Hooks flag tracked; `Stop` blocking degrades honestly to advisory |
+| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Advisory** | `Stop`/`SessionStart` in `~/.codex/hooks.json`; stays advisory until a live block is verified |
 
 ## 5-Minute Quick Start
 

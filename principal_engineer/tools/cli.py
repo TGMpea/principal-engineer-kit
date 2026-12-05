@@ -72,6 +72,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_st = sub.add_parser("status", help="Show per-agent install status, drift, and runtime health.")
     p_st.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_st.add_argument("--prune", action="store_true", help="Drop manifest entries whose files vanished.")
 
     p_mem = sub.add_parser("mem", help="Query or modify the shared local memory store.")
     mem_sub = p_mem.add_subparsers(dest="mem_cmd", required=True)
@@ -209,7 +210,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "status":
         inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        st = inst.status()
+        pruned = inst.prune_manifest() if getattr(args, "prune", False) else []
+        st = inst.status(check_versions=True)
         if args.json:
             print(json.dumps(st, indent=2))
             return 0
@@ -225,6 +227,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         for name, info in st["agents"].items():
             state = "installed" if info["installed"] else ("detected (not installed)" if info["detected"] else "absent")
             print(f"  - {name}: {state} | {info['enforcement_mode']} | {info['tested_version']}")
+            if info.get("version_warning"):
+                print(f"      Warning: {info['version_warning']}")
+        if pruned:
+            print(f"Pruned {len(pruned)} vanished manifest entr{'y' if len(pruned) == 1 else 'ies'}.")
+        elif st["missing_files"]:
+            print(f"{len(st['missing_files'])} manifest file(s) missing; run `principal status --prune`.")
         if st["drift_files"]:
             print("Drift detected (modified outside installer):")
             for f in st["drift_files"]:

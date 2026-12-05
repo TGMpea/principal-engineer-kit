@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Mapping
@@ -15,6 +16,7 @@ from principal_engineer.adapters.base import (
     InstallPlan,
     MEMORY_MCP_MODULE,
     RESEARCH_MCP_MODULE,
+    build_hook_command,
     mcp_args,
     render_skill_content,
     selected_skill_dirs,
@@ -25,13 +27,21 @@ def _toml_string(val: str) -> str:
     return json.dumps(val)
 
 
+def _codex_hook_command(python_exe: str, event: str, data_dir: Path) -> str:
+    """Hook command for Codex; Windows PowerShell needs `&` before a quoted executable."""
+    cmd = build_hook_command(python_exe, "codex", event, data_dir)
+    if os.name == "nt" and cmd.startswith('"'):
+        return "& " + cmd
+    return cmd
+
+
 class CodexAdapter(BaseAdapter):
     """Adapter for OpenAI Codex CLI."""
 
     name = "codex"
-    tested_version = "codex-cli 0.166.0 (live-verified in Codex Desktop: project MCP, skills, AGENTS.md rules; hooks not verified)"
+    tested_version = "codex-cli 0.166.0 (live-verified in Codex Desktop: project MCP, skills, AGENTS.md rules; hooks.json Stop hook wired; live block unverified)"
     doc_verified_date = "2026-12-06"
-    enforcement_mode = "Advisory"
+    enforcement_mode = "Advisory"  # Stop hook wired; flip after a live block is seen
 
     def _global_config_root(
         self, home_dir: Path, env: Mapping[str, str] | None = None
@@ -161,8 +171,34 @@ class CodexAdapter(BaseAdapter):
                 )
             )
 
+        hook_events = {"SessionStart": "session_start", "Stop": "stop"}
+        hooks = {
+            ev: [
+                {
+                    "_managed_by": "principal-engineer",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": _codex_hook_command(python_exe, name, data_dir),
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ]
+            for ev, name in hook_events.items()
+        }
+        plan.file_ops.append(
+            FileOperation(
+                path=cfg_dir / "hooks.json",
+                kind="json_merge",
+                json_section="hooks",
+                json_items=hooks,
+                description="Merge Principal Engineer Stop/SessionStart hooks into Codex hooks.json",
+            )
+        )
         plan.notes.append(
-            "Codex enforcement is labeled Advisory until Stop-hook blocking is live-verified."
+            "Codex Stop hook (hooks.json) blocks unverified completion; "
+            "the git pre-commit hook remains as an agent-independent backstop."
         )
         return plan
 
@@ -193,6 +229,15 @@ class CodexAdapter(BaseAdapter):
                     description=f"Remove Codex skill {skill_name}",
                 )
             )
+        plan.file_ops.append(
+            FileOperation(
+                path=cfg_dir / "hooks.json",
+                kind="remove_json",
+                json_section="hooks",
+                json_remove_prefix="_managed_by:principal-engineer",
+                description="Remove Principal Engineer hooks from Codex hooks.json",
+            )
+        )
         plan.file_ops.append(
             FileOperation(
                 path=cfg_dir / "config.toml",

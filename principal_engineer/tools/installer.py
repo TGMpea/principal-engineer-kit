@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,47 @@ from principal_engineer.tools.file_ops import (
 )
 
 MANAGED_TAG = "principal-engineer"
+
+_AGENT_BINARIES = {"claude-code": "claude", "codex": "codex", "antigravity": "antigravity"}
+
+
+def probe_cli_version(binary: str) -> str | None:
+    """Return `<binary> --version` output, or None when absent/unreadable."""
+    exe = shutil.which(binary)
+    if not exe:
+        return None
+    try:
+        out = subprocess.run(
+            [exe, "--version"], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (out.stdout or out.stderr).strip() or None
+
+
+def _version_parts(text: str) -> list[int]:
+    match = re.search(r"\d+(?:\.(?:\d+|x))*", text)
+    parts: list[int] = []
+    if match:
+        for piece in match.group(0).split("."):
+            if not piece.isdigit():
+                break
+            parts.append(int(piece))
+    return parts
+
+
+def version_warning(tested: str, actual: str | None) -> str | None:
+    """Warn when the installed CLI is outside the tested major.minor range."""
+    if not actual:
+        return None
+    want, have = _version_parts(tested), _version_parts(actual)
+    if not want or not have:
+        return None
+    n = min(len(want), 2)
+    if have[:n] != want[:n]:
+        tested_txt = ".".join(map(str, want[:n]))
+        return f"installed {'.'.join(map(str, have))} differs from tested {tested_txt}.x; re-verify"
+    return None
 
 
 def _is_effectively_empty(text: str) -> bool:
@@ -480,7 +522,17 @@ class Installer:
             except OSError:
                 break
 
-    def status(self) -> dict[str, Any]:
+    def prune_manifest(self) -> list[str]:
+        """Drop manifest entries whose file vanished (e.g. deleted project dirs)."""
+        manifest = self.load_manifest()
+        gone = [p for p in manifest.get("files", {}) if not Path(p).exists()]
+        for p in gone:
+            manifest["files"].pop(p, None)
+        if gone:
+            self._save_manifest(manifest)
+        return gone
+
+    def status(self, check_versions: bool = False) -> dict[str, Any]:
         """Inspect detected agents, drift, Python runtime validity, and FTS5 support."""
         manifest = self.load_manifest()
         agent_reports: dict[str, Any] = {}
@@ -495,7 +547,12 @@ class Installer:
                 "tested_version": det.tested_version,
                 "doc_verified_date": det.doc_verified_date,
                 "features": installed_meta.get("features", []) if installed_meta else [],
+                "version_warning": None,
             }
+            if check_versions and det.present:
+                agent_reports[name]["version_warning"] = version_warning(
+                    det.tested_version, probe_cli_version(_AGENT_BINARIES.get(name, name))
+                )
 
         drift_files: list[str] = []
         missing_files: list[str] = []

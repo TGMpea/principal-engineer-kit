@@ -48,6 +48,6 @@
   },
   "verify": {
     "patterns_block_stop": false,
-    "feasibility_required": false
+    "feasibility_required": true
   }
 }

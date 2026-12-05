@@ -41,3 +41,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 ## D010 — Agent-Independent Enforcement via Git Pre-Commit
 **Decision:** Ship `principal verify --install-git-hook` (marked block in `.git/hooks/pre-commit`, checks `evidence,patterns`) and make the feasibility note a checkable file (`.principal/plan/feasibility.md`, warn-only unless `verify.feasibility_required`).
 **Reason:** Codex has no verified blocking `Stop` hook, so prompt rules alone cannot be enforced there; a git hook enforces the same checks for any agent and is the honest fallback.
+
+## D011 — Codex Stop Hook, Blocking Feasibility Default
+**Decision:** Codex adapter registers `Stop`/`SessionStart` in `hooks.json` (Codex `hooks` feature is stable). `verify.feasibility_required` now defaults to `true`. Codex stays labeled `Advisory` until a real block is observed live.
+**Reason:** Closes the biggest enforcement gap without overclaiming; a warn-only gate was the main reason the feasibility area was capped at 50.
