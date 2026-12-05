@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added (M4 - Native Desktop Control Panel)
+- Compact native `tkinter` desktop window (`python principal.py panel`) with zero open ports or web dependencies (`panel/app.py`).
+- UI-independent `PanelController` (`panel/controller.py`) for Feature × Agent toggling, 3-level Feasibility Gate selector (`Occasionally`, `Usually [Recommended]`, `Always`), one-click Preview & Apply, memory search/promote/delete, and masked API key management (`secrets.json`).
+
 ### Added (M3 - Optional Web Research MCP)
 - Canonical `principal-research` skill (`features/research/SKILL.md`, 12 lines).
 - Stdlib-only `research/` package: `ResearchCache` (SQLite WAL + 24h SHA-256 cache + ToS-safe metadata-only mode for Brave + per-task request cap), SSRF-safe clean HTML-to-Markdown `reader.py`, keyless DuckDuckGo default + optional Exa/Brave/Tavily `providers.py`, and `principal-research` stdio MCP server (`web_search`, `web_read`).

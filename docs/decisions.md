@@ -33,3 +33,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 ## D008 — M2 Enforcement Guardrails & Deferred M3 Provider
 **Decision:** Feasibility Gate ships with 3 selectable levels (`Occasionally`, `Usually [Recommended]`, `Always`); `patterns` check starts warn-only in M2 `Stop` hooks; M3 web search provider decision is deferred until right before M3; M5 Design Variety is deferred to a post-M4 plan.
 **Reason:** Avoids false-positive `Stop` blocks in M2 and keeps M1/M2 100% offline.
+
+## D009 — Native Desktop Control Panel via Python `tkinter`
+**Decision:** Build the M4 Control Panel as a compact native desktop window (`panel/app.py`) backed by a UI-independent `PanelController` (`panel/controller.py`) instead of a localhost HTTP server.
+**Reason:** Eliminates open local ports, browser launches, and CSRF attack surface while staying 100% stdlib and fully testable in headless CI environments.

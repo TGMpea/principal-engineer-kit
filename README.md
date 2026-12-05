@@ -2,7 +2,7 @@
 
 > Make AI coding agents work like a real engineer — remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Current Status:** `M3 Complete` (installer, offline SQLite+FTS5 memory MCP, context tools, discipline & 3-level feasibility gate skills, `principal verify`, and optional cached web research MCP implemented & tested; M4 localhost control panel and M6 polish follow).
+**Current Status:** `M4 Complete` (installer, offline SQLite+FTS5 memory MCP, context tools, discipline & 3-level feasibility gate skills, `principal verify`, optional cached web research MCP, and compact native desktop control panel implemented & tested; M6 docs/polish follows).
 
 ## Why This Exists
 
@@ -39,6 +39,9 @@ python principal.py install --dry-run
 
 # Install once globally for all detected agents
 python principal.py install
+
+# Open the compact native desktop control panel (toggles, Feasibility Gate, memory, keys)
+python principal.py panel
 
 # Check per-agent status, enforcement mode, and runtime health
 python principal.py status

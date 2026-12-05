@@ -112,6 +112,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rr.add_argument("--task-id", default="cli")
     res_sub.add_parser("stats", help="Show research cache and request statistics.")
 
+    p_pan = sub.add_parser("panel", help="Open the compact native desktop control panel.")
+    p_pan.add_argument("--scope", choices=["global", "project"], default=None)
+
     return parser
 
 
@@ -226,6 +229,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         code, trimmed, _log = run_trimmed(cmd, log_dir=project_dir / ".principal" / "logs", cwd=project_dir)
         sys.stdout.write(trimmed)
         return code
+
+    if args.command == "panel":
+        from panel.app import launch_panel
+
+        return launch_panel(repo_root, data_dir=data_dir, project_dir=project_dir, scope=args.scope)
 
     if args.command == "research":
         srv = ResearchMCPServer(data_dir)
