@@ -238,6 +238,7 @@ class Installer:
                 enabled_features=enabled_features,
                 python_exe=self.python_exe,
                 env=self.env,
+                config=cfg,
             )
             notes.extend(plan.notes)
 

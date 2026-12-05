@@ -94,11 +94,78 @@ class TestHookRunner(unittest.TestCase):
             handoff = (proj_dir / ".principal" / "plan" / "handoff.md").read_text(encoding="utf-8")
             self.assertIn("001.md", handoff)
 
-            code, out = handle_hook_event(
+            # Done card without evidence must block Antigravity and Claude Code once, then allow via loop guard.
+            (proj_dir / ".principal" / "plan" / "cards" / "002.md").write_text(
+                "# Card 2\n- **Status:** `done`\n\n## Evidence\n- Pending\n",
+                encoding="utf-8",
+            )
+
+            code_ag, out_ag = handle_hook_event(
+                "antigravity",
+                "stop",
+                {"cwd": str(proj_dir), "continuationActive": False},
+                data_dir,
+            )
+            self.assertEqual(code_ag, 0)
+            self.assertEqual(out_ag["decision"], "continue")
+            self.assertIn("002.md", out_ag["reason"])
+
+            code_cc, out_cc = handle_hook_event(
+                "claude-code",
+                "stop",
+                {"cwd": str(proj_dir), "stop_hook_active": False},
+                data_dir,
+            )
+            self.assertEqual(code_cc, 2)
+            self.assertIsNone(out_cc)
+
+            # Loop guard prevents infinite re-blocking when continuation/stop_hook_active is True.
+            code_ag_loop, out_ag_loop = handle_hook_event(
                 "antigravity",
                 "stop",
                 {"cwd": str(proj_dir), "continuationActive": True},
                 data_dir,
+            )
+            self.assertEqual(code_ag_loop, 0)
+            self.assertEqual(out_ag_loop, {"decision": "allow"})
+
+            code_cc_loop, _ = handle_hook_event(
+                "claude-code",
+                "stop",
+                {"cwd": str(proj_dir), "stop_hook_active": True},
+                data_dir,
+            )
+            self.assertEqual(code_cc_loop, 0)
+
+    def test_stop_hook_patterns_are_warn_only_by_default(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            proj_dir = Path(tmp) / "repo"
+            proj_dir.mkdir()
+            subprocess.run(["git", "init"], cwd=proj_dir, capture_output=True, check=True)
+            subprocess.run(
+                ["git", "config", "user.email", "t@example.com"],
+                cwd=proj_dir,
+                capture_output=True,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.name", "Tester"],
+                cwd=proj_dir,
+                capture_output=True,
+                check=True,
+            )
+            f = proj_dir / "code.py"
+            f.write_text("def ok():\n    return 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "code.py"], cwd=proj_dir, capture_output=True, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=proj_dir, capture_output=True, check=True)
+
+            # Introduce a TODO in diff: Stop must warn, NOT block by default.
+            f.write_text("def ok():\n    # TODO: refactor\n    return 1\n", encoding="utf-8")
+            code, out = handle_hook_event(
+                "antigravity", "stop", {"cwd": str(proj_dir)}, data_dir
             )
             self.assertEqual(code, 0)
             self.assertEqual(out, {"decision": "allow"})

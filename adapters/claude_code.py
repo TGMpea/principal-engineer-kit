@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Mapping
 
 from adapters.base import (
+    ALL_SKILL_NAMES,
     AdapterStatus,
     BaseAdapter,
     CommandOperation,
     FileOperation,
     InstallPlan,
     build_hook_command,
+    render_skill_content,
     selected_skill_dirs,
 )
 
@@ -84,6 +86,7 @@ class ClaudeCodeAdapter(BaseAdapter):
         enabled_features: list[str],
         python_exe: str,
         env: Mapping[str, str] | None = None,
+        config: Mapping[str, object] | None = None,
     ) -> InstallPlan:
         cfg_dir, rules_file, mcp_file = self._base_dirs(home_dir, project_dir, scope, env)
         snippet_text = (
@@ -105,11 +108,14 @@ class ClaudeCodeAdapter(BaseAdapter):
         )
 
         for skill_name, skill_src in selected_skill_dirs(repo_root, enabled_features):
+            rendered = render_skill_content(
+                skill_name, skill_src.read_text(encoding="utf-8"), config
+            )
             plan.file_ops.append(
                 FileOperation(
                     path=cfg_dir / "skills" / skill_name / "SKILL.md",
                     kind="copy_file",
-                    content=skill_src.read_text(encoding="utf-8"),
+                    content=rendered,
                     description=f"Install Claude Code skill {skill_name}",
                 )
             )
@@ -241,7 +247,7 @@ class ClaudeCodeAdapter(BaseAdapter):
                 description="Remove Principal Engineer block from CLAUDE.md",
             )
         )
-        for skill_name in ("principal-memory", "principal-plan-persistence"):
+        for skill_name in ALL_SKILL_NAMES:
             plan.file_ops.append(
                 FileOperation(
                     path=cfg_dir / "skills" / skill_name / "SKILL.md",

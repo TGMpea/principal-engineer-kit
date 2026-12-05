@@ -43,5 +43,8 @@
     "enabled": false,
     "provider": null,
     "max_requests_per_task": 10
+  },
+  "verify": {
+    "patterns_block_stop": false
   }
 }

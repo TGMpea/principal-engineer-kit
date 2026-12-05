@@ -16,6 +16,7 @@ from memory.core import CoreMemoryManager
 from memory.secrets import detect_secret
 from memory.store import MemoryStore
 from tools.handoff import build_handoff
+from tools.verify import run_verify
 
 
 def _read_stdin_payload() -> dict[str, Any]:
@@ -62,6 +63,17 @@ def normalize_hook_payload(agent: str, event: str, payload: dict[str, Any]) -> d
         "error": str(error_val) if error_val else "",
         "loop_active": loop_active,
     }
+
+
+def _load_runtime_config(data_dir: Path) -> dict[str, Any]:
+    cfg_path = data_dir / "config.json"
+    if not cfg_path.exists():
+        return {}
+    try:
+        parsed = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
 
 
 def handle_hook_event(
@@ -135,9 +147,33 @@ def handle_hook_event(
         return 0, {} if agent == "antigravity" else None
 
     if event == "stop":
-        # M1 captures handoff safely on stop; M2 adds verify blocking checks.
         if not norm["loop_active"] and (resolved_project / ".principal" / "plan").exists():
             build_handoff(resolved_project, store=store, project_slug=slug)
+
+        cfg = _load_runtime_config(data_dir)
+        patterns_block = bool((cfg.get("verify") or {}).get("patterns_block_stop", False))
+        res = run_verify(
+            _REPO_ROOT,
+            resolved_project,
+            data_dir=data_dir,
+            checks=("budgets", "evidence", "patterns"),
+            config=cfg or None,
+            patterns_warn_only=not patterns_block,
+        )
+
+        if res["warnings"]:
+            print(
+                "[principal verify warnings] " + "; ".join(res["warnings"]),
+                file=sys.stderr,
+            )
+
+        if not res["passed"] and not norm["loop_active"]:
+            reason = "Principal verify blocked completion:\n" + "\n".join(res["errors"])
+            if agent == "antigravity":
+                return 0, {"decision": "continue", "reason": reason}
+            print(reason, file=sys.stderr)
+            return 2, None
+
         if agent == "antigravity":
             return 0, {"decision": "allow"}
         return 0, None

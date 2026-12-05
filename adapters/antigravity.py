@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import Mapping
 
 from adapters.base import (
+    ALL_SKILL_NAMES,
     AdapterStatus,
     BaseAdapter,
     FileOperation,
     InstallPlan,
     build_hook_command,
+    render_skill_content,
     selected_skill_dirs,
 )
 
@@ -76,6 +78,7 @@ class AntigravityAdapter(BaseAdapter):
         enabled_features: list[str],
         python_exe: str,
         env: Mapping[str, str] | None = None,
+        config: Mapping[str, object] | None = None,
     ) -> InstallPlan:
         plugin_root = self._plugin_root(home_dir, project_dir, scope, env)
         snippet_text = (
@@ -110,11 +113,14 @@ class AntigravityAdapter(BaseAdapter):
         )
 
         for skill_name, skill_src in selected_skill_dirs(repo_root, enabled_features):
+            rendered = render_skill_content(
+                skill_name, skill_src.read_text(encoding="utf-8"), config
+            )
             plan.file_ops.append(
                 FileOperation(
                     path=plugin_root / "skills" / skill_name / "SKILL.md",
                     kind="copy_file",
-                    content=skill_src.read_text(encoding="utf-8"),
+                    content=rendered,
                     description=f"Install Antigravity skill {skill_name}",
                 )
             )
@@ -193,14 +199,14 @@ class AntigravityAdapter(BaseAdapter):
     ) -> InstallPlan:
         plugin_root = self._plugin_root(home_dir, project_dir, scope, env)
         plan = InstallPlan(agent=self.name)
-        for rel in (
+        rel_paths = [
             "plugin.json",
             "rules/AGENTS.md",
             "mcp_config.json",
             "hooks.json",
-            "skills/principal-memory/SKILL.md",
-            "skills/principal-plan-persistence/SKILL.md",
-        ):
+            *(f"skills/{skill_name}/SKILL.md" for skill_name in ALL_SKILL_NAMES),
+        ]
+        for rel in rel_paths:
             plan.file_ops.append(
                 FileOperation(
                     path=plugin_root / rel,

@@ -2,7 +2,7 @@
 
 > Make AI coding agents work like a real engineer — remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Current Status:** `M1 Complete` (installer, offline SQLite+FTS5 memory MCP server, and context tools implemented & tested; M2 discipline/feasibility checks and M4 panel follow).
+**Current Status:** `M2 Complete` (installer, offline SQLite+FTS5 memory MCP, context tools, discipline & 3-level feasibility gate skills, and `principal verify` + `Stop` hook gate implemented & tested; M3 web research and M4 control panel follow).
 
 ## Why This Exists
 
@@ -29,7 +29,7 @@
 | Handoff note (`handoff.md`) | <= 30 lines (overwritten, never appended) |
 | One memory search lookup | <= 400 tokens (max 5 short snippets) |
 
-## Quick Start (M1)
+## Quick Start (M1/M2)
 
 Requirements: **Python 3.10+** (standard library only, no `pip install` needed).
 
@@ -42,6 +42,9 @@ python principal.py install
 
 # Check per-agent status, enforcement mode, and runtime health
 python principal.py status
+
+# Verify token budgets, card evidence, forbidden patterns, and install integrity
+python principal.py verify --checks all
 
 # Cleanly revert every change using saved backups
 python principal.py uninstall

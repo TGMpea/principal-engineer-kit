@@ -1,0 +1,16 @@
+---
+name: principal-feasibility-gate
+description: Use before any non-trivial task to surface impossible work, risky assumptions, and stop conditions within the first 10% of effort.
+---
+
+# Principal Feasibility Gate
+
+1. **Five-line preflight note** (before writing code on non-trivial tasks):
+   - Goal in one sentence.
+   - Key assumptions being made.
+   - Single riskiest assumption.
+   - Stop condition (what would make this impossible or not worth doing).
+   - Rough size: `small`, `medium`, or `large`.
+2. **Clarification rule:** {{STRICTNESS_RULE}}
+3. **Spike first (medium/large):** Spend the first small slice of effort on the cheapest experiment testing the riskiest assumption. If it fails, stop and report instead of pushing forward.
+4. **Checkpoints (20% and 50%):** Post a three-line status (done, remaining, new risks) using step progress (or token budget where exposed). If remaining work exceeds the initial size, stop and ask.

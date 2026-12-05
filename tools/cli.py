@@ -16,6 +16,7 @@ from tools.handoff import build_handoff
 from tools.installer import Installer
 from tools.repomap import generate_repomap
 from tools.trim_run import run_trimmed
+from tools.verify import ALL_CHECKS, run_verify
 
 
 def _default_repo_root() -> Path:
@@ -86,6 +87,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_bd = sub.add_parser("budgets", help="Report and verify token & line-count budgets.")
     p_bd.add_argument("--json", action="store_true")
+
+    p_vf = sub.add_parser(
+        "verify", help="Run engineering verification checks (budgets, evidence, patterns, integrity)."
+    )
+    p_vf.add_argument(
+        "--checks",
+        default="all",
+        help="Comma-separated checks or 'all' (budgets,evidence,patterns,integrity).",
+    )
+    p_vf.add_argument("--files", nargs="*", default=None, help="Explicit files for pattern scan.")
+    p_vf.add_argument("--json", action="store_true")
 
     return parser
 
@@ -201,6 +213,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         code, trimmed, _log = run_trimmed(cmd, log_dir=project_dir / ".principal" / "logs", cwd=project_dir)
         sys.stdout.write(trimmed)
         return code
+
+    if args.command == "verify":
+        raw_checks = [c.strip() for c in args.checks.split(",") if c.strip()]
+        invalid = [c for c in raw_checks if c != "all" and c not in ALL_CHECKS]
+        if invalid:
+            print(f"Unknown verify check(s): {', '.join(invalid)}", file=sys.stderr)
+            return 2
+        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
+        cfg = inst.load_config()
+        res = run_verify(
+            repo_root,
+            project_dir,
+            data_dir=data_dir,
+            checks=raw_checks,
+            files=args.files,
+            config=cfg,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Verify passed: {res['passed']} (checks: {', '.join(res['checks'])})")
+            for err in res["errors"]:
+                print(f"  FAIL: {err}")
+            for warn in res["warnings"]:
+                print(f"  WARN: {warn}")
+        return 0 if res["passed"] else 1
 
     if args.command == "budgets":
         report = measure_token_report(repo_root, data_dir=data_dir, project_dir=project_dir)

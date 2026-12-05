@@ -72,20 +72,48 @@ def build_hook_command(python_exe: str, hook_runner: Path, agent: str, event: st
     )
 
 
+STRICTNESS_RULES: dict[str, str] = {
+    "occasionally": (
+        "Ask the user before coding only when the task looks impossible or hits a critical blocker."
+    ),
+    "usually": (
+        "Ask the user before coding whenever a high-risk or costly uncertainty could be resolved with one answer."
+    ),
+    "always": (
+        "Ask the user before coding on any uncertainty in your assumptions or stop condition."
+    ),
+}
+
+SKILL_FEATURE_MAP: dict[str, tuple[str, str]] = {
+    "memory": ("principal-memory", "memory"),
+    "plan-persistence": ("principal-plan-persistence", "plan-persistence"),
+    "discipline": ("principal-discipline", "discipline"),
+    "feasibility-gate": ("principal-feasibility-gate", "feasibility-gate"),
+}
+
+ALL_SKILL_NAMES: tuple[str, ...] = tuple(name for name, _folder in SKILL_FEATURE_MAP.values())
+
+
+def render_skill_content(skill_name: str, raw_text: str, config: Mapping[str, Any] | None = None) -> str:
+    """Render dynamic placeholders (such as feasibility strictness) in a SKILL.md."""
+    if skill_name != "principal-feasibility-gate":
+        return raw_text
+    raw_level = str((config or {}).get("feasibility_strictness", "usually")).strip().lower()
+    rule_text = STRICTNESS_RULES.get(raw_level, STRICTNESS_RULES["usually"])
+    return raw_text.replace("{{STRICTNESS_RULE}}", rule_text)
+
+
 def selected_skill_dirs(repo_root: Path, enabled_features: list[str]) -> list[tuple[str, Path]]:
     """Return `(skill_folder_name, skill_md_path)` pairs enabled by config."""
-    mapping = {
-        "memory": ("principal-memory", repo_root / "features" / "memory" / "SKILL.md"),
-        "plan-persistence": (
-            "principal-plan-persistence",
-            repo_root / "features" / "plan-persistence" / "SKILL.md",
-        ),
-    }
     out: list[tuple[str, Path]] = []
     for feat in enabled_features:
-        item = mapping.get(feat)
-        if item and item[1].exists():
-            out.append(item)
+        entry = SKILL_FEATURE_MAP.get(feat)
+        if not entry:
+            continue
+        skill_name, folder = entry
+        skill_path = repo_root / "features" / folder / "SKILL.md"
+        if skill_path.exists():
+            out.append((skill_name, skill_path))
     return out
 
 
@@ -118,6 +146,7 @@ class BaseAdapter(ABC):
         enabled_features: list[str],
         python_exe: str,
         env: Mapping[str, str] | None = None,
+        config: Mapping[str, Any] | None = None,
     ) -> InstallPlan:
         """Produce pure install operations without touching disk."""
 
