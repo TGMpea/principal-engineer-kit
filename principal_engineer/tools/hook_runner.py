@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -183,6 +184,25 @@ def handle_hook_event(
     return 0, {} if agent == "antigravity" else None
 
 
+_LOG_MAX_BYTES = 32_000
+_LOG_KEEP_LINES = 100
+
+
+def _log_hook_call(data_dir: Path, agent: str, event: str, code: int, cwd: str) -> None:
+    """Append one line to `<data_dir>/hooks.log` so users can see whether an agent fires hooks."""
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        log_path = data_dir / "hooks.log"
+        if log_path.exists() and log_path.stat().st_size > _LOG_MAX_BYTES:
+            tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-_LOG_KEEP_LINES:]
+            log_path.write_text("\n".join(tail) + "\n", encoding="utf-8")
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"{stamp} agent={agent} event={event} exit={code} cwd={cwd}\n")
+    except OSError:
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Principal Engineer Hook Runner")
     parser.add_argument("--agent", required=True, choices=["antigravity", "claude-code", "codex"])
@@ -205,6 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     code, out = handle_hook_event(
         args.agent, args.event, payload, Path(args.data_dir), project_dir=proj, with_rules=args.with_rules
     )
+    _log_hook_call(Path(args.data_dir), args.agent, args.event, code, str(payload.get("cwd") or ""))
     if isinstance(out, dict):
         sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
         sys.stdout.flush()

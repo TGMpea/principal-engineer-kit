@@ -173,3 +173,20 @@ class TestHookRunner(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHookLog(unittest.TestCase):
+    def test_main_appends_to_hooks_log(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from principal_engineer.tools.hook_runner import main
+
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("sys.stdin", io.StringIO("")):
+            code = main(["--agent", "antigravity", "--event", "session_start", "--data-dir", tmp])
+            self.assertEqual(code, 0)
+            log = (Path(tmp) / "hooks.log").read_text(encoding="utf-8")
+            self.assertIn("agent=antigravity event=session_start exit=0", log)

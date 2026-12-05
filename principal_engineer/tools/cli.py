@@ -196,6 +196,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "doctor":
         st = Installer(repo_root, data_dir=data_dir, project_dir=project_dir).status()
         fixes = _doctor_fixes(st)
+        hook_log = data_dir / "hooks.log"
+        if hook_log.exists():
+            last = hook_log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
+            print("Last hook calls (hooks.log):")
+            for line in last:
+                print(f"  {line}")
+        else:
+            print("No hook calls recorded yet (hooks.log missing): agents have not fired a hook.")
         if not fixes:
             print("OK: no problems found.")
             return 0
