@@ -29,8 +29,8 @@ class CodexAdapter(BaseAdapter):
     """Adapter for OpenAI Codex CLI."""
 
     name = "codex"
-    tested_version = "codex-cli 0.166.0"
-    doc_verified_date = "2026-12-04"
+    tested_version = "codex-cli 0.166.0 (live-verified in Codex Desktop: project MCP, skills, AGENTS.md rules; hooks not verified)"
+    doc_verified_date = "2026-12-06"
     enforcement_mode = "Advisory"
 
     def _global_config_root(
