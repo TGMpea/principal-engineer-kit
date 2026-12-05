@@ -11,10 +11,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from adapters import ALL_ADAPTERS
-from adapters.base import CommandOperation, FileOperation
-from memory.store import MemoryStore
-from tools.file_ops import (
+from principal_engineer.adapters import ALL_ADAPTERS
+from principal_engineer.adapters.base import CommandOperation, FileOperation
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.tools.file_ops import (
     atomic_write_text,
     check_python_executable,
     extract_marked_block,
@@ -28,6 +28,17 @@ from tools.file_ops import (
 )
 
 MANAGED_TAG = "principal-engineer"
+
+
+def is_package_installed() -> bool:
+    """True when `principal-engineer` is installed (pip/pipx/editable), so `python -m` hooks resolve."""
+    from importlib import metadata
+
+    try:
+        metadata.distribution("principal-engineer")
+        return True
+    except metadata.PackageNotFoundError:
+        return False
 
 
 def _utc_iso() -> str:
@@ -210,10 +221,15 @@ class Installer:
         installed_agents: list[str] = []
         notes: list[str] = []
 
-        if is_venv_python(self.python_exe):
+        if not is_package_installed():
             notes.append(
-                f"Warning: running from a virtual environment ({self.python_exe}). "
-                "Prefer base system Python so hooks survive virtualenv deletion."
+                "Warning: package not installed; hooks and MCP use `python -m principal_engineer...` "
+                "and will fail. Run `pipx install .` or `pip install -e .` first."
+            )
+        elif is_venv_python(self.python_exe):
+            notes.append(
+                f"Using the isolated environment {self.python_exe}; "
+                "hooks stop working if that environment is deleted."
             )
 
         agents_cfg = cfg.get("agents", {})

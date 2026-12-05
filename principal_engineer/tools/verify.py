@@ -7,8 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.budgets import measure_token_report
-from tools.installer import Installer
+from principal_engineer.tools.budgets import measure_token_report
+from principal_engineer.tools.installer import Installer
 
 ALL_CHECKS: tuple[str, ...] = ("budgets", "evidence", "patterns", "integrity")
 

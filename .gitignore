@@ -18,3 +18,8 @@ venv/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Build artifacts
+build/
+dist/
+*.egg-info/

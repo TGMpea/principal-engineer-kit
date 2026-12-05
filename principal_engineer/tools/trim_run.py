@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
-from tools.file_ops import atomic_write_text, normalize_lf
+from principal_engineer.tools.file_ops import atomic_write_text, normalize_lf
 
 _FAILURE_RE = re.compile(
     r"(?i)\b(error|failed|failure|exception|traceback|assertionerror|fatal|panic)\b"

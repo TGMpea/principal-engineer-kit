@@ -11,11 +11,11 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from memory.core import CoreMemoryManager
-from memory.secrets import SecretRefusedError
-from memory.store import AUTO_CAPTURE_MAX_ROWS, MemoryStore
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.secrets import SecretRefusedError
+from principal_engineer.memory.store import AUTO_CAPTURE_MAX_ROWS, MemoryStore
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
 
 def _worker_write(db_path: str, idx: int) -> str:
@@ -200,7 +200,8 @@ class TestMemoryEngine(unittest.TestCase):
             ]
             stdin_payload = "\n".join(json.dumps(r) for r in requests) + "\n"
             proc = subprocess.run(
-                [sys.executable, str(REPO_ROOT / "memory" / "mcp_server.py"), "--data-dir", tmp],
+                [sys.executable, "-m", "principal_engineer.memory.mcp_server", "--data-dir", tmp],
+                cwd=PKG_ROOT.parent,
                 input=stdin_payload,
                 capture_output=True,
                 text=True,

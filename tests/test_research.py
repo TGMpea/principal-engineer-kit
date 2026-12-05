@@ -9,12 +9,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from research.mcp_server import ResearchMCPServer
-from research.providers import parse_duckduckgo_html, search_provider
-from research.reader import fetch_clean_page, validate_public_url
-from tools.installer import Installer
+from principal_engineer.research.mcp_server import ResearchMCPServer
+from principal_engineer.research.providers import parse_duckduckgo_html, search_provider
+from principal_engineer.research.reader import fetch_clean_page, validate_public_url
+from principal_engineer.tools.installer import Installer
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
 
 class TestResearchModule(unittest.TestCase):
@@ -151,7 +151,8 @@ class TestResearchModule(unittest.TestCase):
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
             ]
             proc = subprocess.run(
-                [sys.executable, str(REPO_ROOT / "research" / "mcp_server.py"), "--data-dir", str(data)],
+                [sys.executable, "-m", "principal_engineer.research.mcp_server", "--data-dir", str(data)],
+                cwd=PKG_ROOT.parent,
                 input="\n".join(json.dumps(r) for r in reqs) + "\n",
                 capture_output=True,
                 text=True,
@@ -165,11 +166,11 @@ class TestResearchModule(unittest.TestCase):
             self.assertEqual([t["name"] for t in tools], ["web_search", "web_read"])
 
             # 2. Enabling `research` registers skill + MCP across all 3 agents, and uninstall removes cleanly.
-            cfg = json.loads((REPO_ROOT / "config.example.json").read_text(encoding="utf-8"))
+            cfg = json.loads((PKG_ROOT / "config.example.json").read_text(encoding="utf-8"))
             for agent_cfg in cfg["agents"].values():
                 agent_cfg["features"].append("research")
 
-            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            inst = Installer(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
             inst.install(config=cfg, scope="global", dry_run=False)
 
             ag_mcp = json.loads(

@@ -7,11 +7,11 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-from memory.core import CoreMemoryManager
-from memory.store import MemoryStore
-from research.cache import ResearchCache
-from tools.file_ops import atomic_write_text
-from tools.installer import Installer
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.research.cache import ResearchCache
+from principal_engineer.tools.file_ops import atomic_write_text
+from principal_engineer.tools.installer import Installer
 
 FEATURE_LIST: tuple[str, ...] = (
     "memory",

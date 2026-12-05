@@ -8,14 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Ensure repo root is importable when launched directly via `python memory/mcp_server.py`.
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from memory.core import CoreMemoryManager
-from memory.secrets import SecretRefusedError
-from memory.store import VALID_CATEGORIES, MemoryStore
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.secrets import SecretRefusedError
+from principal_engineer.memory.store import VALID_CATEGORIES, MemoryStore
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "principal-memory", "version": "0.1.0"}

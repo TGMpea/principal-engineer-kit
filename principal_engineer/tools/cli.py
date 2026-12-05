@@ -8,16 +8,34 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from memory.core import CoreMemoryManager
-from memory.secrets import SecretRefusedError
-from memory.store import VALID_CATEGORIES, MemoryStore
-from research.mcp_server import ResearchMCPServer
-from tools.budgets import measure_token_report
-from tools.handoff import build_handoff
-from tools.installer import Installer
-from tools.repomap import generate_repomap
-from tools.trim_run import run_trimmed
-from tools.verify import ALL_CHECKS, run_verify
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.secrets import SecretRefusedError
+from principal_engineer.memory.store import VALID_CATEGORIES, MemoryStore
+from principal_engineer.research.mcp_server import ResearchMCPServer
+from principal_engineer.tools.budgets import measure_token_report
+from principal_engineer.tools.handoff import build_handoff
+from principal_engineer.tools.installer import Installer, is_package_installed
+from principal_engineer.tools.repomap import generate_repomap
+from principal_engineer.tools.trim_run import run_trimmed
+from principal_engineer.tools.verify import ALL_CHECKS, run_verify
+
+
+def _doctor_fixes(st: dict) -> list[str]:
+    fixes: list[str] = []
+    if not is_package_installed():
+        fixes.append(
+            "Package not installed: hooks/MCP use `python -m principal_engineer...`. "
+            "Run `pipx install .` (or `pip install -e .`) from the repo, then `principal update`."
+        )
+    if not st["python_ok"]:
+        fixes.append(f"Python path broken ({st['python_detail']}): reinstall, then run `principal update`.")
+    if st["fts5_enabled"] is False:
+        fixes.append("SQLite FTS5 missing: search falls back to LIKE; use a Python build with FTS5.")
+    if st["drift_files"]:
+        fixes.append("Files changed outside the installer: run `principal update` to restore them.")
+    if not any(a["detected"] for a in st["agents"].values()):
+        fixes.append("No supported agent detected: install Claude Code, Codex CLI or Antigravity first.")
+    return fixes
 
 
 def _default_repo_root() -> Path:
@@ -42,6 +60,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_un = sub.add_parser("uninstall", help="Revert installed Principal Engineer files.")
     p_un.add_argument("--dry-run", action="store_true")
     p_un.add_argument("--scope", choices=["global", "project"], default=None)
+
+    sub.add_parser("doctor", help="Run status checks and print an actionable fix for each problem.")
 
     p_st = sub.add_parser("status", help="Show per-agent install status, drift, and runtime health.")
     p_st.add_argument("--json", action="store_true", help="Emit JSON output.")
@@ -159,7 +179,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"Python: {st['python_executable']} "
             f"({'OK: ' + st['python_detail'] if st['python_ok'] else 'BROKEN: ' + st['python_detail']})"
         )
-        if st["python_is_venv"]:
+        if st["python_is_venv"] and not is_package_installed():
             print("  Warning: Python points to a virtualenv; run `principal update` from base Python.")
         if st["fts5_enabled"] is False:
             print("  Notice: SQLite FTS5 unavailable; using LIKE fallback search.")
@@ -171,6 +191,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             for f in st["drift_files"]:
                 print(f"  * {f}")
         return 0 if st["python_ok"] else 1
+
+    if args.command == "doctor":
+        st = Installer(repo_root, data_dir=data_dir, project_dir=project_dir).status()
+        fixes = _doctor_fixes(st)
+        if not fixes:
+            print("OK: no problems found.")
+            return 0
+        for fix in fixes:
+            print(f"- {fix}")
+        return 1
 
     if args.command == "mem":
         store = MemoryStore(data_dir / "memory.db")
@@ -231,7 +261,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return code
 
     if args.command == "panel":
-        from panel.app import launch_panel
+        from principal_engineer.panel.app import launch_panel
 
         return launch_panel(repo_root, data_dir=data_dir, project_dir=project_dir, scope=args.scope)
 

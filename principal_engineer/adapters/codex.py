@@ -7,12 +7,15 @@ import shutil
 from pathlib import Path
 from typing import Mapping
 
-from adapters.base import (
+from principal_engineer.adapters.base import (
     ALL_SKILL_NAMES,
     AdapterStatus,
     BaseAdapter,
     FileOperation,
     InstallPlan,
+    MEMORY_MCP_MODULE,
+    RESEARCH_MCP_MODULE,
+    mcp_args,
     render_skill_content,
     selected_skill_dirs,
 )
@@ -92,7 +95,6 @@ class CodexAdapter(BaseAdapter):
         snippet_text = (
             repo_root / "features" / "core-bootstrap" / "AGENTS.snippet.md"
         ).read_text(encoding="utf-8")
-        mcp_server = repo_root / "memory" / "mcp_server.py"
 
         plan = InstallPlan(agent=self.name)
         plan.file_ops.append(
@@ -121,11 +123,7 @@ class CodexAdapter(BaseAdapter):
 
         if "memory" in enabled_features:
             args_toml = ", ".join(
-                [
-                    _toml_string(str(mcp_server)),
-                    _toml_string("--data-dir"),
-                    _toml_string(str(data_dir)),
-                ]
+                [_toml_string(a) for a in mcp_args(MEMORY_MCP_MODULE, data_dir)]
             )
             toml_block = (
                 "[mcp_servers.principal_memory]\n"
@@ -144,13 +142,8 @@ class CodexAdapter(BaseAdapter):
             )
 
         if "research" in enabled_features:
-            res_server = repo_root / "research" / "mcp_server.py"
             res_args = ", ".join(
-                [
-                    _toml_string(str(res_server)),
-                    _toml_string("--data-dir"),
-                    _toml_string(str(data_dir)),
-                ]
+                [_toml_string(a) for a in mcp_args(RESEARCH_MCP_MODULE, data_dir)]
             )
             res_toml = (
                 "[mcp_servers.principal_research]\n"

@@ -21,23 +21,27 @@
 
 ## 5-Minute Quick Start
 
-Requirements: **Python 3.10+** (standard library only, no `pip install` needed).
+Requirements: **Python 3.10+** (no third-party dependencies).
+
+```bash
+pipx install principal-engineer   # or: pip install principal-engineer / from a clone: pipx install .
+```
 
 ```bash
 # 1. Preview every file that would be touched
-python principal.py install --dry-run
+principal install --dry-run
 
 # 2. Install once globally for all detected agents (or add --scope project)
-python principal.py install
+principal install
 
 # 3. Open the compact desktop control panel (toggles, Feasibility Gate, memory, keys)
-python principal.py panel
+principal panel
 
 # 4. Check per-agent status, drift, FTS5 availability, and Python path health
-python principal.py status
+principal status
 
 # 5. Cleanly revert every change using saved backups
-python principal.py uninstall
+principal uninstall
 ```
 
 ## CLI Commands

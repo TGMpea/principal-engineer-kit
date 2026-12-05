@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from panel.controller import FEATURE_LIST, KNOWN_PROVIDERS, PanelController
+from principal_engineer.panel.controller import FEATURE_LIST, KNOWN_PROVIDERS, PanelController
 
 try:
     import tkinter as tk

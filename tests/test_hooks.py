@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from memory.core import CoreMemoryManager
-from memory.store import MemoryStore
-from tools.hook_runner import handle_hook_event
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.tools.hook_runner import handle_hook_event
 
 
 class TestHookRunner(unittest.TestCase):

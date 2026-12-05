@@ -64,12 +64,22 @@ def quote_cmd_arg(value: str) -> str:
     return value
 
 
-def build_hook_command(python_exe: str, hook_runner: Path, agent: str, event: str, data_dir: Path) -> str:
-    """Build a portable direct-runtime hook invocation without shell syntax."""
+HOOK_MODULE = "principal_engineer.tools.hook_runner"
+MEMORY_MCP_MODULE = "principal_engineer.memory.mcp_server"
+RESEARCH_MCP_MODULE = "principal_engineer.research.mcp_server"
+
+
+def build_hook_command(python_exe: str, agent: str, event: str, data_dir: Path) -> str:
+    """Build a portable hook invocation (`python -m ...`) that survives clone deletion."""
     return (
-        f"{quote_cmd_arg(python_exe)} {quote_cmd_arg(str(hook_runner))} "
+        f"{quote_cmd_arg(python_exe)} -m {HOOK_MODULE} "
         f"--agent {agent} --event {event} --data-dir {quote_cmd_arg(str(data_dir))}"
     )
+
+
+def mcp_args(module: str, data_dir: Path) -> list[str]:
+    """Arguments for launching an MCP server module with `python_exe`."""
+    return ["-m", module, "--data-dir", str(data_dir)]
 
 
 STRICTNESS_RULES: dict[str, str] = {

@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adapters.base import render_skill_content
-from tools.installer import Installer
-from tools.verify import run_verify
+from principal_engineer.adapters.base import render_skill_content
+from principal_engineer.tools.installer import Installer
+from principal_engineer.tools.verify import run_verify
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
 
 class TestVerifyEngine(unittest.TestCase):
@@ -53,7 +53,7 @@ class TestVerifyEngine(unittest.TestCase):
             )
 
             res = run_verify(
-                REPO_ROOT,
+                PKG_ROOT,
                 proj,
                 checks=("patterns",),
                 files=[bad_py, bad_js],
@@ -97,7 +97,7 @@ class TestVerifyEngine(unittest.TestCase):
                 "def clean():\n    return 42\n\ndef stubbed():\n    pass\n",
                 encoding="utf-8",
             )
-            res = run_verify(REPO_ROOT, proj, checks=("patterns",))
+            res = run_verify(PKG_ROOT, proj, checks=("patterns",))
             self.assertFalse(res["passed"])
             self.assertTrue(any("empty stub function" in e for e in res["errors"]))
 
@@ -112,7 +112,7 @@ class TestVerifyEngine(unittest.TestCase):
                 "# Card 1\n- **Status:** `done`\n\n## Evidence\n- Pending test run\n",
                 encoding="utf-8",
             )
-            res_bad = run_verify(REPO_ROOT, proj, checks=("evidence",))
+            res_bad = run_verify(PKG_ROOT, proj, checks=("evidence",))
             self.assertFalse(res_bad["passed"])
             self.assertIn("001-bad.md", res_bad["errors"][0])
 
@@ -120,7 +120,7 @@ class TestVerifyEngine(unittest.TestCase):
                 "# Card 1\n- **Status:** `done`\n\n## Evidence\n- Ran unittest: 5/5 OK\n",
                 encoding="utf-8",
             )
-            res_ok = run_verify(REPO_ROOT, proj, checks=("evidence",))
+            res_ok = run_verify(PKG_ROOT, proj, checks=("evidence",))
             self.assertTrue(res_ok["passed"])
 
     def test_integrity_catches_drift(self) -> None:
@@ -132,24 +132,24 @@ class TestVerifyEngine(unittest.TestCase):
             (home / ".claude").mkdir(parents=True)
             proj.mkdir()
 
-            cfg = json.loads((REPO_ROOT / "config.example.json").read_text(encoding="utf-8"))
-            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            cfg = json.loads((PKG_ROOT / "config.example.json").read_text(encoding="utf-8"))
+            inst = Installer(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
             inst.install(config=cfg, scope="global", dry_run=False)
 
-            ok_res = run_verify(REPO_ROOT, proj, data_dir=data, home_dir=home, checks=("integrity",))
+            ok_res = run_verify(PKG_ROOT, proj, data_dir=data, home_dir=home, checks=("integrity",))
             self.assertTrue(ok_res["passed"])
 
             (home / ".claude" / "skills" / "principal-discipline" / "SKILL.md").write_text(
                 "# modified\n", encoding="utf-8"
             )
             drift_res = run_verify(
-                REPO_ROOT, proj, data_dir=data, home_dir=home, checks=("integrity",)
+                PKG_ROOT, proj, data_dir=data, home_dir=home, checks=("integrity",)
             )
             self.assertFalse(drift_res["passed"])
             self.assertTrue(any("drift detected" in e for e in drift_res["errors"]))
 
     def test_feasibility_strictness_rendering_levels(self) -> None:
-        raw = (REPO_ROOT / "features" / "feasibility-gate" / "SKILL.md").read_text(
+        raw = (PKG_ROOT / "features" / "feasibility-gate" / "SKILL.md").read_text(
             encoding="utf-8"
         )
         occ = render_skill_content(

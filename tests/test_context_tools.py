@@ -7,13 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from memory.store import MemoryStore
-from tools.budgets import measure_token_report
-from tools.handoff import build_handoff
-from tools.repomap import generate_repomap
-from tools.trim_run import run_trimmed
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.tools.budgets import measure_token_report
+from principal_engineer.tools.handoff import build_handoff
+from principal_engineer.tools.repomap import generate_repomap
+from principal_engineer.tools.trim_run import run_trimmed
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
 
 class TestContextTools(unittest.TestCase):
@@ -93,7 +93,7 @@ class TestContextTools(unittest.TestCase):
             self.assertIn("ERROR: assertion failed", trimmed)
 
     def test_m1_token_budgets_pass(self) -> None:
-        report = measure_token_report(REPO_ROOT)
+        report = measure_token_report(PKG_ROOT)
         self.assertTrue(report["passed"], msg=report["failures"])
         self.assertLessEqual(report["metrics"]["always_on_tokens"], 350)
         self.assertLessEqual(report["metrics"]["sample_search_tokens"], 400)

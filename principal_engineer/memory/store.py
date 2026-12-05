@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from memory.secrets import SecretRefusedError, detect_secret
+from principal_engineer.memory.secrets import SecretRefusedError, detect_secret
 
 VALID_CATEGORIES = (
     "setup_fact",

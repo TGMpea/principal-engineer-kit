@@ -67,7 +67,7 @@ class TestPreflightEnvironment(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), payload)
 
     def test_config_example_schema(self) -> None:
-        cfg_path = REPO_ROOT / "config.example.json"
+        cfg_path = REPO_ROOT / "principal_engineer" / "config.example.json"
         data = json.loads(cfg_path.read_text(encoding="utf-8"))
 
         self.assertEqual(data["version"], 1)

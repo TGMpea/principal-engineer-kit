@@ -7,7 +7,7 @@ import fnmatch
 import re
 from pathlib import Path
 
-from tools.file_ops import atomic_write_text
+from principal_engineer.tools.file_ops import atomic_write_text
 
 DEFAULT_IGNORES = {
     ".git",

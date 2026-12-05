@@ -7,7 +7,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from memory.secrets import SecretRefusedError, detect_secret
+from principal_engineer.memory.secrets import SecretRefusedError, detect_secret
 
 _SLUG_RE = re.compile(r"[^a-z0-9._-]+")
 

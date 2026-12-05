@@ -7,13 +7,16 @@ import shutil
 from pathlib import Path
 from typing import Mapping
 
-from adapters.base import (
+from principal_engineer.adapters.base import (
     ALL_SKILL_NAMES,
     AdapterStatus,
     BaseAdapter,
     FileOperation,
     InstallPlan,
+    MEMORY_MCP_MODULE,
+    RESEARCH_MCP_MODULE,
     build_hook_command,
+    mcp_args,
     render_skill_content,
     selected_skill_dirs,
 )
@@ -84,8 +87,6 @@ class AntigravityAdapter(BaseAdapter):
         snippet_text = (
             repo_root / "features" / "core-bootstrap" / "AGENTS.snippet.md"
         ).read_text(encoding="utf-8")
-        hook_runner = repo_root / "tools" / "hook_runner.py"
-        mcp_server = repo_root / "memory" / "mcp_server.py"
 
         plan = InstallPlan(agent=self.name)
         manifest_json = json.dumps(
@@ -129,12 +130,12 @@ class AntigravityAdapter(BaseAdapter):
         if "memory" in enabled_features:
             mcp_servers["principal-memory"] = {
                 "command": python_exe,
-                "args": [str(mcp_server), "--data-dir", str(data_dir)],
+                "args": mcp_args(MEMORY_MCP_MODULE, data_dir),
             }
         if "research" in enabled_features:
             mcp_servers["principal-research"] = {
                 "command": python_exe,
-                "args": [str(repo_root / "research" / "mcp_server.py"), "--data-dir", str(data_dir)],
+                "args": mcp_args(RESEARCH_MCP_MODULE, data_dir),
             }
         if mcp_servers:
             plan.file_ops.append(
@@ -152,7 +153,7 @@ class AntigravityAdapter(BaseAdapter):
                     {
                         "type": "command",
                         "command": build_hook_command(
-                            python_exe, hook_runner, self.name, "session_start", data_dir
+                            python_exe, self.name, "session_start", data_dir
                         ),
                         "timeout": 10,
                     }
@@ -164,7 +165,7 @@ class AntigravityAdapter(BaseAdapter):
                             {
                                 "type": "command",
                                 "command": build_hook_command(
-                                    python_exe, hook_runner, self.name, "post_tool", data_dir
+                                    python_exe, self.name, "post_tool", data_dir
                                 ),
                                 "timeout": 10,
                             }
@@ -175,7 +176,7 @@ class AntigravityAdapter(BaseAdapter):
                     {
                         "type": "command",
                         "command": build_hook_command(
-                            python_exe, hook_runner, self.name, "stop", data_dir
+                            python_exe, self.name, "stop", data_dir
                         ),
                         "timeout": 15,
                     }

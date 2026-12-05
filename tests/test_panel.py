@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from memory.core import CoreMemoryManager
-from memory.store import MemoryStore
-from panel.controller import PanelController
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.panel.controller import PanelController
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
 
 class TestPanelController(unittest.TestCase):
@@ -29,7 +29,7 @@ class TestPanelController(unittest.TestCase):
             (home / ".gemini" / "config").mkdir(parents=True)
             proj.mkdir()
 
-            ctrl = PanelController(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            ctrl = PanelController(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
 
             # 1. Install initial baseline with all 3 agents.
             ctrl.apply_changes(scope="global")
@@ -68,7 +68,7 @@ class TestPanelController(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             ctrl = PanelController(
-                REPO_ROOT, data_dir=base / "data", home_dir=base / "home", project_dir=base / "proj", env={}
+                PKG_ROOT, data_dir=base / "data", home_dir=base / "home", project_dir=base / "proj", env={}
             )
             ctrl.save_search_key("exa", "exa_dummy_test_key_value_123456")
 
@@ -91,7 +91,7 @@ class TestPanelController(unittest.TestCase):
             )
 
             ctrl = PanelController(
-                REPO_ROOT, data_dir=data, home_dir=base / "home", project_dir=base / "proj", env={}
+                PKG_ROOT, data_dir=data, home_dir=base / "home", project_dir=base / "proj", env={}
             )
             found = ctrl.search_memory(query="assets", project="demo")
             self.assertEqual(len(found), 1)
@@ -104,7 +104,7 @@ class TestPanelController(unittest.TestCase):
             self.assertEqual(ctrl.search_memory(query="assets", project="demo"), [])
 
     def test_panel_app_module_imports_cleanly(self) -> None:
-        mod = importlib.import_module("panel.app")
+        mod = importlib.import_module("principal_engineer.panel.app")
         self.assertTrue(callable(mod.launch_panel))
 
 

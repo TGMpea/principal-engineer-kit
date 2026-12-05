@@ -8,15 +8,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+_PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
-from memory.core import CoreMemoryManager
-from memory.secrets import detect_secret
-from memory.store import MemoryStore
-from tools.handoff import build_handoff
-from tools.verify import run_verify
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.secrets import detect_secret
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.tools.handoff import build_handoff
+from principal_engineer.tools.verify import run_verify
 
 
 def _read_stdin_payload() -> dict[str, Any]:
@@ -153,7 +151,7 @@ def handle_hook_event(
         cfg = _load_runtime_config(data_dir)
         patterns_block = bool((cfg.get("verify") or {}).get("patterns_block_stop", False))
         res = run_verify(
-            _REPO_ROOT,
+            _PACKAGE_ROOT,
             resolved_project,
             data_dir=data_dir,
             checks=("budgets", "evidence", "patterns"),

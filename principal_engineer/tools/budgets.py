@@ -7,9 +7,9 @@ import math
 from pathlib import Path
 from typing import Any
 
-from memory.core import CoreMemoryManager
-from memory.mcp_server import TOOL_SCHEMAS
-from memory.store import MemoryStore
+from principal_engineer.memory.core import CoreMemoryManager
+from principal_engineer.memory.mcp_server import TOOL_SCHEMAS
+from principal_engineer.memory.store import MemoryStore
 
 
 def estimate_tokens(text: str) -> int:

@@ -8,13 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from research.cache import ResearchCache, cache_key
-from research.providers import HttpCaller, load_api_key, search_provider
-from research.reader import FetcherFn, fetch_clean_page, validate_public_url
+from principal_engineer.research.cache import ResearchCache, cache_key
+from principal_engineer.research.providers import HttpCaller, load_api_key, search_provider
+from principal_engineer.research.reader import FetcherFn, fetch_clean_page, validate_public_url
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "principal-research", "version": "0.1.0"}

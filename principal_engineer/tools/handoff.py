@@ -7,8 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from memory.store import MemoryStore
-from tools.file_ops import atomic_write_text
+from principal_engineer.memory.store import MemoryStore
+from principal_engineer.tools.file_ops import atomic_write_text
 
 _STATUS_RE = re.compile(r"(?im)^\s*-\s*\*\*Status:\*\*\s*`?([^`\n]+)`?")
 

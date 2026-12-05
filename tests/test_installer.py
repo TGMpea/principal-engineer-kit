@@ -8,13 +8,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.installer import Installer
+from principal_engineer.tools.installer import Installer
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
 
 def _full_config(scope: str = "global") -> dict:
-    cfg = json.loads((REPO_ROOT / "config.example.json").read_text(encoding="utf-8"))
+    cfg = json.loads((PKG_ROOT / "config.example.json").read_text(encoding="utf-8"))
     cfg["scope"] = scope
     return cfg
 
@@ -58,7 +58,7 @@ class TestInstallerAndAdapters(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            inst = Installer(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
             cfg = _full_config(scope="global")
 
             # 1. Dry-run performs zero writes.
@@ -116,7 +116,7 @@ class TestInstallerAndAdapters(unittest.TestCase):
             data = base / ".principal"
 
             # Only codex is present (via .codex); antigravity/claude dirs absent unless PATH has them.
-            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            inst = Installer(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
             cfg = _full_config(scope="project")
             res = inst.install(config=cfg, scope="project", dry_run=False)
 
@@ -144,7 +144,7 @@ class TestInstallerAndAdapters(unittest.TestCase):
     def test_status_flags_broken_python_executable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home, proj, data = self._make_fake_home(Path(tmp))
-            inst = Installer(REPO_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            inst = Installer(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
             inst.install(config=_full_config(), dry_run=False)
 
             manifest = inst.load_manifest()
