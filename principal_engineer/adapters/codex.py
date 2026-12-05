@@ -39,9 +39,9 @@ class CodexAdapter(BaseAdapter):
     """Adapter for OpenAI Codex CLI."""
 
     name = "codex"
-    tested_version = "codex-cli 0.166.0 (live-verified in Codex Desktop: project MCP, skills, AGENTS.md rules; hooks.json Stop hook wired; live block unverified)"
+    tested_version = "codex-cli 0.174.0 (live-verified: project MCP, skills, AGENTS.md rules, hooks.json Stop block + SessionStart context; hooks need one-time trust)"
     doc_verified_date = "2026-12-06"
-    enforcement_mode = "Advisory"  # Stop hook wired; flip after a live block is seen
+    enforcement_mode = "Hook-enforced"  # live-verified on 0.174.0; user must trust hooks once
 
     def _global_config_root(
         self, home_dir: Path, env: Mapping[str, str] | None = None

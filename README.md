@@ -17,7 +17,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | Native plugin bundle (`rules/AGENTS.md` + `skills/`) | Stdio MCP (`mcp_config.json`) | **Hook-enforced** (`Stop`, `SessionStart`, `PostToolUse`) | Isolated plugin install/uninstall |
 | **Claude Code** | `~/.claude/CLAUDE.md` + `~/.claude/skills/` | Stdio MCP (`claude mcp add-json` / `~/.claude.json`) | **Hook-enforced** (`Stop`, `SessionStart` post-compact, `PreCompact`, `PostToolUse`) | Re-injects context after compaction |
-| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Advisory** | `Stop`/`SessionStart` in `~/.codex/hooks.json`; stays advisory until a live block is verified |
+| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Hook-enforced** | `Stop`/`SessionStart` in `~/.codex/hooks.json`; live block verified on 0.174.0. Codex asks you to trust the hooks once (`/hooks`) |
 
 ## Install
 
@@ -84,7 +84,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 ## Limits
 
 - Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
-- Codex is **Advisory**: the Stop hook is written to `~/.codex/hooks.json`, but a live block has not been seen. Use the git pre-commit hook for real enforcement there.
+- Codex hooks stay inactive until you trust them once (`/hooks` in the TUI); the trust hash changes if the hook command changes (e.g. after `principal update`). The git pre-commit hook is the agent-independent backstop.
 - Antigravity Stop fires live, but a real block has not been observed; the Claude Code hook is not verified live.
 - `principal verify` checks structure and diffs, not whether code is correct.
 - CI on macOS/Linux and the pipx path are untested by the author so far; Python is still required.

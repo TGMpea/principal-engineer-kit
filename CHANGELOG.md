@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Hooks and MCP servers register as `python -m principal_engineer.<module>`, so installs survive deleting the clone.
 
 ### Fixed
+- Codex SessionStart hook emits `hookSpecificOutput` JSON (plain text was rejected by Codex 0.174).
+- Handoff: Stop/PreCompact no longer overwrite the agent's Next Step/Traps; corrupt handoff and BOM stdin no longer crash hooks.
 - Project-scope install now refuses to run inside the tool's own checkout (`--allow-self-install` overrides).
 - `uninstall` removes files it created that become empty (`{}`), restoring the pre-install tree.
 - Root `.mcp.json` removed; Claude Code loaded it as a project MCP config and failed on `${CLAUDE_PLUGIN_ROOT}`.

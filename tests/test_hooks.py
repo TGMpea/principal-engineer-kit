@@ -215,12 +215,40 @@ class TestCodexOutputContract(unittest.TestCase):
             cards = proj / ".principal" / "plan" / "cards"
             cards.mkdir(parents=True)
             (cards / "001.md").write_text(
-                "# Card 1
-- **Status:** `done`
+                "# Card 1\n- **Status:** `done`\n\n## Evidence\n- Pending test run\n",
+                encoding="utf-8",
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code, _ = handle_hook_event("codex", "stop", {"cwd": str(proj)}, Path(tmp) / "data")
+            self.assertEqual(code, 2)
+            self.assertIn("Evidence", err.getvalue())
 
-## Evidence
-- Pending test run
-",
+
+class TestCodexOutputContract(unittest.TestCase):
+    """Live-verified against codex-cli 0.174.0: plain-text SessionStart stdout is rejected."""
+
+    def test_codex_session_start_emits_hook_specific_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = handle_hook_event(
+                "codex", "session_start", {"cwd": str(Path(tmp) / "p")}, Path(tmp) / "data"
+            )
+            self.assertEqual(code, 0)
+            self.assertIsInstance(out, dict)
+            spec = out["hookSpecificOutput"]
+            self.assertEqual(spec["hookEventName"], "SessionStart")
+            self.assertIn("Session context loaded", spec["additionalContext"])
+
+    def test_codex_stop_blocks_with_exit_2_and_stderr(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "p"
+            cards = proj / ".principal" / "plan" / "cards"
+            cards.mkdir(parents=True)
+            (cards / "001.md").write_text(
+                "# Card 1\n- **Status:** `done`\n\n## Evidence\n- Pending test run\n",
                 encoding="utf-8",
             )
             err = io.StringIO()
