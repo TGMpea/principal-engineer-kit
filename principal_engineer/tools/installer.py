@@ -30,6 +30,28 @@ from principal_engineer.tools.file_ops import (
 MANAGED_TAG = "principal-engineer"
 
 
+def _is_effectively_empty(text: str) -> bool:
+    """True for blank text or a JSON object with no keys (what an emptied settings file becomes)."""
+    stripped = text.strip().lstrip("﻿").strip()
+    if not stripped:
+        return True
+    try:
+        parsed = json.loads(stripped)
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and not parsed
+
+
+class SelfInstallError(ValueError):
+    """Raised when a project-scope install targets Principal Engineer's own source checkout."""
+
+
+def _is_own_checkout(path: Path) -> bool:
+    return (path / "principal_engineer" / "adapters" / "base.py").exists() and (
+        path / "pyproject.toml"
+    ).exists()
+
+
 def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -202,10 +224,17 @@ class Installer:
         scope: str | None = None,
         dry_run: bool = False,
         config_path: str | Path | None = None,
+        allow_self_install: bool = False,
     ) -> dict[str, Any]:
         """Install or update enabled features for all detected and enabled agents."""
         cfg = config if config is not None else self.load_config(config_path)
         effective_scope = scope or cfg.get("scope", "global")
+        if effective_scope == "project" and not allow_self_install and _is_own_checkout(self.project_dir):
+            raise SelfInstallError(
+                f"Refusing project-scope install into Principal Engineer's own checkout ({self.project_dir}): "
+                "it would overwrite tracked files such as .mcp.json and CLAUDE.md. "
+                "Run from another project folder, or pass --allow-self-install."
+            )
         manifest = self.load_manifest()
         changes: list[dict[str, str]] = []
         skipped_agents: list[str] = []
@@ -416,7 +445,7 @@ class Installer:
                     cleaned_text = self._compute_uninstall_text(op, current_text)
                     existed_before = entry.get("existed_before", True) if entry else True
 
-                    if not cleaned_text.strip() and not existed_before:
+                    if _is_effectively_empty(cleaned_text) and not existed_before:
                         changes.append(
                             {"agent": agent_name, "action": "delete", "target": key}
                         )

@@ -223,3 +223,25 @@ class TestSharedRulesBlock(unittest.TestCase):
             inst.install(scope="global")
             rules = base / "h" / ".gemini" / "config" / "plugins" / "principal-engineer" / "rules" / "AGENTS.md"
             self.assertTrue(rules.exists())
+
+
+class TestInstallGuards(unittest.TestCase):
+    def test_refuses_project_install_into_own_checkout(self) -> None:
+        from principal_engineer.tools.installer import SelfInstallError
+
+        repo = PKG_ROOT.parent
+        inst = Installer(PKG_ROOT, data_dir=Path(tempfile.mkdtemp()), home_dir=Path(tempfile.mkdtemp()), project_dir=repo, env={})
+        with self.assertRaises(SelfInstallError):
+            inst.install(scope="project", dry_run=True)
+
+    def test_uninstall_leaves_no_empty_files_in_fresh_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            proj = base / "proj"
+            proj.mkdir()
+            (proj / ".agents").mkdir()  # Antigravity detected
+            inst = Installer(PKG_ROOT, data_dir=base / "d", home_dir=base / "h", project_dir=proj, env={})
+            inst.install(scope="project")
+            inst.uninstall(scope="project")
+            leftovers = [p.relative_to(proj).as_posix() for p in proj.rglob("*") if p.is_file()]
+            self.assertEqual(leftovers, [])

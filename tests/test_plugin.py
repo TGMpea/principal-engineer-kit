@@ -19,6 +19,10 @@ class TestClaudePlugin(unittest.TestCase):
         self.assertEqual(market["plugins"][0]["source"], "./")
         hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(set(hooks), {"SessionStart", "PreCompact", "PostToolUse", "Stop"})
+        self.assertIn("principal-memory", plugin["mcpServers"])
+        # A root .mcp.json would be loaded by Claude Code as a project MCP config and fail on
+        # the unresolved ${CLAUDE_PLUGIN_ROOT}; the plugin MCP lives in plugin.json instead.
+        self.assertFalse((REPO_ROOT / ".mcp.json").exists())
 
     def test_plugin_skills_match_features(self) -> None:
         self.assertEqual(sync(REPO_ROOT, check=True), [], "run: python -m principal_engineer.tools.plugin_sync")

@@ -15,7 +15,7 @@ from principal_engineer.research.mcp_server import ResearchMCPServer
 from principal_engineer.tools.budgets import measure_token_report
 from principal_engineer.tools.handoff import build_handoff
 from principal_engineer.adapters.base import is_package_installed
-from principal_engineer.tools.installer import Installer
+from principal_engineer.tools.installer import Installer, SelfInstallError
 from principal_engineer.tools.repomap import generate_repomap
 from principal_engineer.tools.trim_run import run_trimmed
 from principal_engineer.tools.verify import ALL_CHECKS, run_verify
@@ -57,6 +57,11 @@ def _build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dry-run", action="store_true", help="Preview changes without writing.")
         p.add_argument("--scope", choices=["global", "project"], default=None)
         p.add_argument("--config", default=None, help="Path to custom config JSON.")
+        p.add_argument(
+            "--allow-self-install",
+            action="store_true",
+            help="Allow a project-scope install into this tool's own source checkout.",
+        )
 
     p_un = sub.add_parser("uninstall", help="Revert installed Principal Engineer files.")
     p_un.add_argument("--dry-run", action="store_true")
@@ -148,7 +153,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command in ("install", "update"):
         inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        res = inst.install(scope=args.scope, dry_run=args.dry_run, config_path=args.config)
+        try:
+            res = inst.install(
+                scope=args.scope,
+                dry_run=args.dry_run,
+                config_path=args.config,
+                allow_self_install=args.allow_self_install,
+            )
+        except SelfInstallError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         prefix = "[DRY-RUN] " if res["dry_run"] else ""
         print(f"{prefix}Scope: {res['scope']}")
         print(f"{prefix}Installed agents: {', '.join(res['installed_agents']) or 'none'}")

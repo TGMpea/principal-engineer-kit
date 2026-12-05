@@ -2,7 +2,23 @@
   "name": "principal-engineer",
   "version": "0.1.0",
   "description": "Shared cross-session memory, plan persistence, feasibility gate and a verify check that blocks unverified 'done' claims.",
-  "author": { "name": "ThFallen" },
+  "author": {
+    "name": "ThFallen"
+  },
   "license": "MIT",
-  "keywords": ["memory", "planning", "verification", "mcp"]
+  "keywords": [
+    "memory",
+    "planning",
+    "verification",
+    "mcp"
+  ],
+  "mcpServers": {
+    "principal-memory": {
+      "command": "python",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/bin/principal-mcp.py",
+        "memory"
+      ]
+    }
+  }
 }

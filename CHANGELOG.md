@@ -10,8 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Code now lives in the installable `principal_engineer/` package (`pyproject.toml`, console script `principal`).
 - Hooks and MCP servers register as `python -m principal_engineer.<module>`, so installs survive deleting the clone.
 
+### Fixed
+- Project-scope install now refuses to run inside the tool's own checkout (`--allow-self-install` overrides).
+- `uninstall` removes files it created that become empty (`{}`), restoring the pre-install tree.
+- Root `.mcp.json` removed; Claude Code loaded it as a project MCP config and failed on `${CLAUDE_PLUGIN_ROOT}`.
+
 ### Added
-- Claude Code plugin + single-plugin marketplace (`.claude-plugin/`, `hooks/`, `.mcp.json`, `bin/`, generated `skills/`); `claude plugin validate .` passes.
+- Claude Code plugin + single-plugin marketplace (`.claude-plugin/` incl. inline `mcpServers`, `hooks/`, `bin/`, generated `skills/`); `claude plugin validate .` passes.
 - `principal doctor`: status checks with an actionable fix per problem.
 
 ## [0.1.0] - 2026-12-05
