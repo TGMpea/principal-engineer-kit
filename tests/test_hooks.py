@@ -309,3 +309,42 @@ class TestCodexOutputContract(unittest.TestCase):
                 code, _ = handle_hook_event("codex", "stop", {"cwd": str(proj)}, Path(tmp) / "data")
             self.assertEqual(code, 2)
             self.assertIn("Evidence", err.getvalue())
+
+
+class TestClaudeHookCommandRunsThroughBash(unittest.TestCase):
+    """Claude Code runs hook commands through bash, also on Windows (Git Bash eats backslashes)."""
+
+    def test_installed_command_runs_in_bash_with_spaces_in_paths(self) -> None:
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+
+        from principal_engineer.tools.installer import Installer
+
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("bash not available")
+        repo = Path(__file__).resolve().parent.parent / "principal_engineer"
+        cfg = json.loads((repo / "config.example.json").read_text(encoding="utf-8"))
+        for name, entry in cfg["agents"].items():
+            entry["enabled"] = name == "claude-code"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            home, proj, data = base / "home dir", base / "my proj", base / "data dir"
+            (home / ".claude").mkdir(parents=True)
+            proj.mkdir()
+            Installer(repo, data_dir=data, home_dir=home, project_dir=proj, env={}).install(
+                config=cfg, scope="project"
+            )
+            settings = json.loads((proj / ".claude" / "settings.json").read_text(encoding="utf-8"))
+            for event in ("SessionStart", "Stop"):
+                command = settings["hooks"][event][0]["hooks"][0]["command"]
+                res = subprocess.run(
+                    [bash, "-c", command], input=json.dumps({"cwd": str(proj)}),
+                    capture_output=True, text=True, encoding="utf-8", timeout=60,
+                )
+                self.assertEqual(res.returncode, 0, msg=f"{event}: {res.stderr}")
+            log = (data / "hooks.log").read_text(encoding="utf-8")
+            self.assertIn("event=session_start", log)
+            self.assertIn("event=stop", log)

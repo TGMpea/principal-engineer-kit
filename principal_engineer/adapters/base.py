@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,6 +102,23 @@ def build_hook_command(python_exe: str, agent: str, event: str, data_dir: Path) 
         f"{quote_cmd_arg(python_exe)} {launch} "
         f"--agent {agent} --event {event} --data-dir {quote_cmd_arg(str(data_dir))}"
     )
+
+
+def build_bash_hook_command(python_exe: str, agent: str, event: str, data_dir: Path) -> str:
+    """Hook invocation for agents that run hook commands through bash (Claude Code, also on Windows).
+
+    Git Bash eats unquoted backslashes (`C:\\Users\\x` becomes `C:Usersx`), so on Windows every path is
+    written with forward slashes and shell-quoted.
+    """
+
+    def _arg(value: str) -> str:
+        if os.name == "nt":
+            value = value.replace("\\", "/")
+        return shlex.quote(value)
+
+    parts = [python_exe, *module_launch_args(HOOK_MODULE), "--agent", agent, "--event", event,
+             "--data-dir", str(data_dir)]
+    return " ".join(_arg(p) for p in parts)
 
 
 def mcp_args(module: str, data_dir: Path) -> list[str]:

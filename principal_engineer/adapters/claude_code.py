@@ -16,7 +16,7 @@ from principal_engineer.adapters.base import (
     InstallPlan,
     MEMORY_MCP_MODULE,
     RESEARCH_MCP_MODULE,
-    build_hook_command,
+    build_bash_hook_command,
     mcp_args,
     render_skill_content,
     selected_skill_dirs,
@@ -128,7 +128,7 @@ class ClaudeCodeAdapter(BaseAdapter):
                     "hooks": [
                         {
                             "type": "command",
-                            "command": build_hook_command(
+                            "command": build_bash_hook_command(
                                 python_exe, self.name, "session_start", data_dir
                             ),
                         }
@@ -141,7 +141,7 @@ class ClaudeCodeAdapter(BaseAdapter):
                     "hooks": [
                         {
                             "type": "command",
-                            "command": build_hook_command(
+                            "command": build_bash_hook_command(
                                 python_exe, self.name, "pre_compact", data_dir
                             ),
                         }
@@ -154,7 +154,7 @@ class ClaudeCodeAdapter(BaseAdapter):
                     "hooks": [
                         {
                             "type": "command",
-                            "command": build_hook_command(
+                            "command": build_bash_hook_command(
                                 python_exe, self.name, "post_tool", data_dir
                             ),
                         }
@@ -167,7 +167,7 @@ class ClaudeCodeAdapter(BaseAdapter):
                     "hooks": [
                         {
                             "type": "command",
-                            "command": build_hook_command(
+                            "command": build_bash_hook_command(
                                 python_exe, self.name, "stop", data_dir
                             ),
                         }
