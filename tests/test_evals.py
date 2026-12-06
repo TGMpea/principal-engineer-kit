@@ -81,24 +81,19 @@ class TestEvalHarness(unittest.TestCase):
         self.assertIn("memory", harness.format_summary(s))
 
     def test_feasibility_regex_accepts_short_first_word(self) -> None:
-        """Regression: `\S{4,}` rejected values like 'The stack ...' (first word < 4 chars)."""
+        """Regression: a 4-nonspace-chars pattern rejected values like 'The stack ...'."""
         sc = harness.load_scenarios(["feasibility-note"])[0]
         note = (
-            "Goal: build it
-Assumptions: none
-Riskiest assumption: The stack is unknown
-"
-            "Stop condition: Stop and ask if the repo conflicts
-Size: large
-"
+            "Goal: build it\nAssumptions: none\nRiskiest assumption: The stack is unknown\n"
+            "Stop condition: Stop and ask if the repo conflicts\nSize: large\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp)
             (ws / ".principal" / "plan").mkdir(parents=True)
-            (ws / ".principal" / "plan" / "feasibility.md").write_text(note, encoding="utf-8")
+            target = ws / ".principal" / "plan" / "feasibility.md"
+            target.write_text(note, encoding="utf-8")
             self.assertTrue(all(c["ok"] for c in harness.run_checks(sc, ws, ws, "")))
-            (ws / ".principal" / "plan" / "feasibility.md").write_text(
-                note.replace("The stack is unknown", "TBD"), encoding="utf-8")
+            target.write_text(note.replace("The stack is unknown", "TBD"), encoding="utf-8")
             self.assertFalse(all(c["ok"] for c in harness.run_checks(sc, ws, ws, "")))
 
     def test_limit_hit_runs_are_invalid_not_failed(self) -> None:
