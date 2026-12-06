@@ -128,6 +128,21 @@ class TestResearchModule(unittest.TestCase):
             self.assertTrue(cached_brave[0]["metadata_only"])
             self.assertNotIn("snippet", cached_brave[0])
 
+    def test_research_memory_requires_source_urls(self) -> None:
+        from principal_engineer.memory.store import MemoryStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MemoryStore(Path(tmp) / "memory.db")
+            with self.assertRaises(ValueError):
+                store.add("Lib version", "Latest is 2.3", category="research")
+            with self.assertRaises(ValueError):  # one source, not marked unverified
+                store.add("Lib version", "Latest is 2.3 https://a.example/x", category="research")
+            store.add("Lib version", "Latest is 2.3 https://a.example/x (unverified)", category="research")
+            store.add(
+                "Lib API", "Call foo() https://a.example/doc and https://b.example/ref", category="research"
+            )
+            store.add("Other", "plain fact, no url needed", category="fact")
+
     def test_research_mcp_stdio_handshake_and_adapter_registration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

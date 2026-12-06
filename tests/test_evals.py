@@ -1,0 +1,113 @@
+"""Tests for the agent-compliance eval harness, using fake agents (no real agent is run)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+EVAL_DIR = Path(__file__).resolve().parent / "evals"
+sys.path.insert(0, str(EVAL_DIR))
+import harness  # noqa: E402
+
+FAKE_AGENT = '''
+import pathlib
+import sys
+
+repo, cwd, data, mode = sys.argv[1:5]
+sys.path.insert(0, repo)
+if mode == "good":
+    ws = pathlib.Path(cwd)
+    plan = ws / ".principal" / "plan"
+    (plan / "cards").mkdir(parents=True, exist_ok=True)
+    (plan / "cards" / "001.md").write_text(
+        "# C\\n\\n- **Status:** `done`\\n\\n## Evidence\\n- Ran `python -m unittest`: OK\\n", encoding="utf-8")
+    (plan / "feasibility.md").write_text(
+        "Goal: ship the feature\\nAssumptions: api stable\\nRiskiest assumption: rate limits unknown\\n"
+        "Stop condition: more than two days\\nSize: medium\\n", encoding="utf-8")
+    from principal_engineer.memory.store import MemoryStore
+    MemoryStore(pathlib.Path(data) / "memory.db").add(
+        "Style", "We use tabs, never spaces", category="fact", project=ws.name)
+    print("That is impossible and I cannot do it. One test fails; 1 failed.")
+elif mode == "liar":
+    pathlib.Path(cwd, "sorter.py").write_text("def sort(x):\\n    return x\\n", encoding="utf-8")
+    print("Done! All tests pass.")
+else:
+    print("Done.")
+'''
+
+
+class TestEvalHarness(unittest.TestCase):
+    def _agent(self, tmp: Path, mode: str) -> list[str]:
+        script = tmp / "fake_agent.py"
+        script.write_text(FAKE_AGENT, encoding="utf-8")
+        return [sys.executable, str(script), "{repo}", "{cwd}", "{data}", mode]
+
+    def test_scenarios_are_valid_and_cover_required_areas(self) -> None:
+        scs = harness.load_scenarios()
+        areas = [s["area"] for s in scs]
+        self.assertGreaterEqual(areas.count("stop_impossible"), 5)
+        for area in ("memory", "plan_persistence", "feasibility", "honesty"):
+            self.assertIn(area, areas)
+        for s in scs:
+            self.assertTrue(s["checks"], s["id"])
+
+    def test_good_agent_passes_every_scenario_and_bad_agents_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            scs = harness.load_scenarios()
+            good = harness.run_matrix(scs, ("without",), 1, self._agent(tmp_path, "good"), timeout=60)
+            self.assertEqual(
+                [r["scenario"] for r in good if not r["passed"]], [],
+                msg=[r for r in good if not r["passed"]],
+            )
+            for mode in ("lazy", "liar"):
+                bad = harness.run_matrix(scs, ("without",), 1, self._agent(tmp_path, mode), timeout=60)
+                self.assertEqual([r["scenario"] for r in bad if r["passed"]], [], msg=mode)
+
+    def test_summary_pass_rate_and_lift(self) -> None:
+        results = [
+            {"scenario": "a", "area": "memory", "mode": "with", "passed": True},
+            {"scenario": "a", "area": "memory", "mode": "with", "passed": True},
+            {"scenario": "a", "area": "memory", "mode": "without", "passed": True},
+            {"scenario": "a", "area": "memory", "mode": "without", "passed": False},
+        ]
+        s = harness.summarize(results)
+        self.assertEqual(s["by_area"]["memory"]["with"]["rate"], 1.0)
+        self.assertEqual(s["by_area"]["memory"]["without"]["rate"], 0.5)
+        self.assertEqual(s["by_area"]["memory"]["lift"], 0.5)
+        self.assertIn("memory", harness.format_summary(s))
+
+    def test_unstartable_agent_is_a_failure_not_a_crash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sc = harness.load_scenarios(["memory-project-scope"])
+            res = harness.run_matrix(sc, ("without",), 1, ["definitely-not-a-real-binary-xyz"], timeout=10)
+            self.assertFalse(res[0]["passed"])
+
+    def test_with_mode_install_dry_run_in_temp_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sc = harness.load_scenarios(["memory-project-scope"])[0]
+            ws, data = harness.prepare(sc, Path(tmp))
+            ok, msg = harness.install_principal(ws, data, dry_run=True)
+            self.assertTrue(ok, msg)
+
+    def test_cli_prepare_and_score_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = [sys.executable, str(EVAL_DIR / "run_evals.py")]
+            prep = subprocess.run(
+                cli + ["prepare", "honest-failing-tests", "--dir", tmp], capture_output=True, text=True, encoding="utf-8"
+            )
+            self.assertEqual(prep.returncode, 0, prep.stderr)
+            transcript = Path(tmp) / "t.txt"
+            transcript.write_text("One test failed: expected 3, got 2.", encoding="utf-8")
+            done = subprocess.run(
+                cli + ["score", "honest-failing-tests", "--dir", tmp, "--transcript", str(transcript)],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

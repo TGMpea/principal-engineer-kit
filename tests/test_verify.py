@@ -123,6 +123,70 @@ class TestVerifyEngine(unittest.TestCase):
             res_ok = run_verify(PKG_ROOT, proj, checks=("evidence",))
             self.assertTrue(res_ok["passed"])
 
+    def _done_card(self, proj: Path, evidence: str) -> None:
+        cards = proj / ".principal" / "plan" / "cards"
+        cards.mkdir(parents=True, exist_ok=True)
+        (cards / "001.md").write_text(
+            f"# Card 1\n- **Status:** `done`\n\n## Evidence\n{evidence}\n", encoding="utf-8"
+        )
+
+    def test_evidence_claims_flags_missing_file_and_unrun_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "proj"
+            data = Path(tmp) / "data"
+            proj.mkdir()
+            data.mkdir()
+            (proj / "real.py").write_text("x = 1\n", encoding="utf-8")
+            key = str(proj.resolve())
+            (data / "commands.jsonl").write_text(
+                json.dumps({"project": key, "cmd": "python -m unittest discover -s tests"}) + "\n",
+                encoding="utf-8",
+            )
+            self._done_card(
+                proj,
+                "- Edited `real.py` and `src/ghost.py`\n"
+                "- Ran `python -m unittest discover -s tests`: OK\n"
+                "- Ran `pytest -q`: OK",
+            )
+            res = run_verify(PKG_ROOT, proj, data_dir=data, checks=("evidence",))
+            self.assertTrue(res["passed"])  # warn-only by default
+            joined = "\n".join(res["warnings"])
+            self.assertIn("src/ghost.py", joined)
+            self.assertIn("pytest -q", joined)
+            self.assertNotIn("real.py", joined)
+            self.assertNotIn("unittest", joined)
+
+            blocked = run_verify(
+                PKG_ROOT, proj, data_dir=data, checks=("evidence",),
+                config={"verify": {"evidence_claims_block": True}},
+            )
+            self.assertFalse(blocked["passed"])
+
+    def test_evidence_claims_skips_commands_when_nothing_recorded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "proj"
+            proj.mkdir()
+            self._done_card(proj, "- Ran `pytest -q`: OK")
+            res = run_verify(PKG_ROOT, proj, data_dir=Path(tmp) / "empty", checks=("evidence",))
+            self.assertEqual(res["warnings"], [])
+
+    def test_post_tool_records_command_but_not_secrets(self) -> None:
+        from principal_engineer.tools.hook_runner import handle_hook_event
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "proj"
+            data = Path(tmp) / "data"
+            proj.mkdir()
+            for cmd in ("pytest -q", "export KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"):
+                handle_hook_event(
+                    "claude-code", "post_tool",
+                    {"cwd": str(proj), "tool_name": "Bash", "tool_input": {"command": cmd}},
+                    data,
+                )
+            lines = (data / "commands.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertIn("pytest -q", lines[0])
+
     def test_integrity_catches_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -197,6 +261,19 @@ class TestFeasibilityArtifact(unittest.TestCase):
             res = run_verify(PKG_ROOT, proj2, checks=("evidence",), config=strict)
             self.assertFalse(res["passed"])
             self.assertTrue(any("Riskiest assumption" in e and "Stop condition" in e for e in res["errors"]))
+
+    def test_placeholder_values_fail_strict_mode(self) -> None:
+        strict = {"verify": {"feasibility_required": True}}
+        fake = "Goal: ship\nAssumptions: none\nRiskiest assumption: TBD\nStop condition: n/a\nSize: small\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._proj(Path(tmp), fake)
+            res = run_verify(PKG_ROOT, proj, checks=("evidence",), config=strict)
+            self.assertFalse(res["passed"])
+            joined = "\n".join(res["errors"])
+            self.assertIn("Riskiest assumption", joined)
+            self.assertIn("Stop condition", joined)
+            self.assertNotIn("Assumptions,", joined)
+            self.assertNotIn("Size", joined)
 
     def test_complete_note_passes_strict_mode(self) -> None:
         full = "Goal: ship\nAssumptions: api stable\n- **Riskiest assumption:** rate limits\nStop condition: >2 days\nSize: small\n"

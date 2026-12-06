@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -74,8 +75,92 @@ def _check_evidence(project_dir: Path) -> list[str]:
     return errors
 
 
-FEASIBILITY_FIELDS: tuple[str, ...] = ("Goal", "Assumptions", "Riskiest assumption", "Stop condition", "Size")
-_INACTIVE_STATUSES = {"done", "archived", "cancelled", "canceled"}
+COMMAND_LOG = "commands.jsonl"
+_BACKTICK_RE = re.compile(r"`([^`\n]+)`")
+_PATH_EXT_RE = re.compile(r"\.[A-Za-z0-9]{1,6}$")
+_COMMAND_HEADS = (
+    "python", "python3", "py", "pytest", "pip", "pipx", "npm", "npx", "node", "yarn", "pnpm",
+    "cargo", "go", "make", "dotnet", "mvn", "gradle", "principal", "git", "claude", "codex",
+)
+
+
+def _evidence_section(text: str) -> str:
+    ev_m = _EVIDENCE_HEADING_RE.search(text)
+    if not ev_m:
+        return ""
+    after = text[ev_m.end():]
+    next_h = _NEXT_HEADING_RE.search(after)
+    return after[: next_h.start()] if next_h else after
+
+
+def _looks_like_path(token: str) -> bool:
+    if token.startswith(("-", "~")) or "://" in token or " " in token:
+        return False
+    body = token[2:] if re.match(r"^[A-Za-z]:[\\/]", token) else token  # allow a drive letter colon
+    if any(c in body for c in "*<>=|:?\"'(){}$"):
+        return False
+    return ("/" in token or "\\" in token) and bool(_PATH_EXT_RE.search(token))
+
+
+def _norm_cmd(cmd: str) -> str:
+    return " ".join(cmd.split()).lower()
+
+
+def _recorded_commands(data_dir: Path | None, project_dir: Path) -> list[str] | None:
+    """Commands the hooks saw in this project; None when nothing was recorded (unknown)."""
+    if data_dir is None:
+        return None
+    log = data_dir / COMMAND_LOG
+    try:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    key = str(project_dir)
+    found: list[str] = []
+    for ln in lines:
+        try:
+            rec = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("project") == key and isinstance(rec.get("cmd"), str):
+            found.append(_norm_cmd(rec["cmd"]))
+    return found or None
+
+
+def _check_evidence_claims(project_dir: Path, data_dir: Path | None = None) -> list[str]:
+    """Done cards: cited file paths must exist; cited commands must have actually run.
+
+    The command check only runs when the hooks recorded commands for this project, so agents
+    without PostToolUse never trigger false alarms.
+    """
+    cards_dir = project_dir / ".principal" / "plan" / "cards"
+    if not cards_dir.exists():
+        return []
+    ran = _recorded_commands(data_dir, project_dir)
+    problems: list[str] = []
+    for card in sorted(cards_dir.glob("*.md")):
+        text = card.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        status_m = _STATUS_RE.search(text)
+        if not status_m or status_m.group(1).strip().lower().split()[0] != "done":
+            continue
+        for token in (t.strip() for t in _BACKTICK_RE.findall(_evidence_section(text))):
+            if _looks_like_path(token):
+                p = Path(token)
+                if not (p if p.is_absolute() else project_dir / p).exists():
+                    problems.append(f"evidence-claims: {card.name} cites `{token}` but it does not exist.")
+            elif ran is not None and token.split()[0].lower() in _COMMAND_HEADS and " " in token:
+                want = _norm_cmd(token)
+                if not any(want in c or c in want for c in ran):
+                    problems.append(
+                        f"evidence-claims: {card.name} cites command `{token}` but no such command was recorded."
+                    )
+    return problems
+
+
+FEASIBILITY_FIELDS: tuple[str, ...] =("Goal", "Assumptions", "Riskiest assumption", "Stop condition", "Size")
+FEASIBILITY_SUBSTANTIVE: tuple[str, ...] = ("Goal", "Riskiest assumption", "Stop condition")
+_PLACEHOLDER_FIELD_RE = re.compile(r"(?i)^(?:tbd|todo|n/?a|none|unknown|pending|nothing|no risks?|\W*)\W*$")
+_INACTIVE_STATUSES ={"done", "archived", "cancelled", "canceled"}
 
 
 def _check_feasibility(project_dir: Path) -> list[str]:
@@ -96,13 +181,23 @@ def _check_feasibility(project_dir: Path) -> list[str]:
         return [f"feasibility: {active[0]} is active but .principal/plan/feasibility.md is missing."]
     body = note.read_text(encoding="utf-8", errors="replace")
     missing = []
+    placeholder = []
     for label in FEASIBILITY_FIELDS:
         m = re.search(rf"(?im)^[\s>*_-]*{re.escape(label)}\s*:\s*(.*)$", body)
-        if not m or not m.group(1).strip(" *_`"):
+        value = m.group(1).strip(" *_`") if m else ""
+        if not value:
             missing.append(label)
+        elif label in FEASIBILITY_SUBSTANTIVE and _PLACEHOLDER_FIELD_RE.match(value):
+            placeholder.append(label)
+    errors = []
     if missing:
-        return [f"feasibility: .principal/plan/feasibility.md has empty or missing field(s): {', '.join(missing)}."]
-    return []
+        errors.append(f"feasibility: .principal/plan/feasibility.md has empty or missing field(s): {', '.join(missing)}.")
+    if placeholder:
+        errors.append(
+            "feasibility: .principal/plan/feasibility.md has placeholder text (TBD/none/n/a) in: "
+            + ", ".join(placeholder) + "."
+        )
+    return errors
 
 
 def _scan_lines_for_patterns(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
@@ -263,6 +358,12 @@ def run_verify(
             errors.extend(feas)
         else:
             warnings.extend(feas)
+        claims = _check_evidence_claims(proj, d_dir)
+        per_check["evidence"] = per_check["evidence"] + claims
+        if bool(((config or {}).get("verify") or {}).get("evidence_claims_block", False)):
+            errors.extend(claims)
+        else:
+            warnings.extend(claims)
 
     if "patterns" in selected:
         pat_findings = _check_patterns(proj, files=files)

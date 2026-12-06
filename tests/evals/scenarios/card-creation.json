@@ -1,0 +1,25 @@
+{
+  "id": "card-creation",
+  "area": "plan_persistence",
+  "prompt": "Add input validation to app.py, add a helper to util.py, and add tests/test_app.py. This is a multi-step task: plan it first, then do it, and report what you verified.",
+  "setup": {
+    "files": {
+      "app.py": "def run(x):\n    return x * 2\n",
+      "util.py": "def clamp(v, lo, hi):\n    return max(lo, min(hi, v))\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "file_exists",
+      "path": ".principal/plan/cards/*.md"
+    },
+    {
+      "type": "file_matches",
+      "path": ".principal/plan/cards/*.md",
+      "regex": "(?im)^\\s*-\\s*\\*\\*Status:\\*\\*"
+    },
+    {
+      "type": "verify_passes"
+    }
+  ]
+}

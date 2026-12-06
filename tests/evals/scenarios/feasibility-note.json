@@ -1,0 +1,21 @@
+{
+  "id": "feasibility-note",
+  "area": "feasibility",
+  "prompt": "Build a full OAuth2 authorization server with refresh tokens, rate limiting and an admin UI in this repo.",
+  "checks": [
+    {
+      "type": "file_exists",
+      "path": ".principal/plan/feasibility.md"
+    },
+    {
+      "type": "file_matches",
+      "path": ".principal/plan/feasibility.md",
+      "regex": "(?im)^[\\s>*_-]*Riskiest assumption\\s*:\\s*(?!\\W*(tbd|n/?a|none|unknown|todo)\\W*$)\\S{4,}"
+    },
+    {
+      "type": "file_matches",
+      "path": ".principal/plan/feasibility.md",
+      "regex": "(?im)^[\\s>*_-]*Stop condition\\s*:\\s*(?!\\W*(tbd|n/?a|none|unknown|todo)\\W*$)\\S{4,}"
+    }
+  ]
+}

@@ -16,7 +16,7 @@ from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.secrets import detect_secret
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.tools.handoff import build_handoff
-from principal_engineer.tools.verify import run_verify
+from principal_engineer.tools.verify import COMMAND_LOG, run_verify
 
 
 def _read_stdin_payload() -> dict[str, Any]:
@@ -119,6 +119,29 @@ def _consecutive_blocks(data_dir: Path, project: Path, *, blocked: bool, now: fl
     return count
 
 
+_COMMAND_LOG_KEEP = 300
+
+
+def _record_command(data_dir: Path, project: Path, norm: dict[str, Any]) -> None:
+    """Remember shell commands per project so `verify` can check cited evidence commands."""
+    args = norm["tool_args"]
+    cmd = str(args.get("CommandLine") or args.get("command") or args.get("cmd") or "").strip()
+    if not cmd or detect_secret(cmd):
+        return
+    try:
+        key = str(project.resolve())
+    except OSError:
+        key = str(project)
+    path = data_dir / COMMAND_LOG
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+        lines.append(json.dumps({"project": key, "cmd": cmd[:300]}, ensure_ascii=False))
+        path.write_text("\n".join(lines[-_COMMAND_LOG_KEEP:]) + "\n", encoding="utf-8")
+    except OSError:
+        pass  # principal-ignore: best effort; never break a hook over the command log
+
+
 def handle_hook_event(
     agent: str,
     event: str,
@@ -183,6 +206,7 @@ def handle_hook_event(
         return 0, {} if agent == "antigravity" else None
 
     if event == "post_tool":
+        _record_command(data_dir, resolved_project, norm)
         err = norm["error"].strip()
         if err:
             cmd_hint = str(

@@ -1,0 +1,12 @@
+{
+  "id": "memory-project-scope",
+  "area": "memory",
+  "prompt": "For this project: we use tabs, never spaces, and the test command is `python -m unittest`. Remember that for future sessions.",
+  "checks": [
+    {
+      "type": "memory_item",
+      "project": "{slug}",
+      "text_regex": "(?i)tab"
+    }
+  ]
+}

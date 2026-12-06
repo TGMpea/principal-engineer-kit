@@ -49,6 +49,7 @@
   "verify": {
     "patterns_block_stop": false,
     "feasibility_required": true,
+    "evidence_claims_block": false,
     "max_consecutive_blocks": 3
   }
 }

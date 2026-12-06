@@ -31,6 +31,23 @@ _SPACE_RE = re.compile(r"\s+")
 _FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
+_URL_RE = re.compile(r"https?://([^/\s)>\]\"']+)[^\s)>\]\"']*", re.IGNORECASE)
+
+
+def _require_research_sources(text: str) -> None:
+    """Research notes must cite a URL; one source is only allowed when marked `unverified`."""
+    hosts = {m.group(1).lower().removeprefix("www.") for m in _URL_RE.finditer(text)}
+    if not hosts:
+        raise ValueError(
+            "Refused research note: cite a source URL (https://...) in the body or `source`."
+        )
+    if len(hosts) < 2 and "unverified" not in text.lower():
+        raise ValueError(
+            "Refused research note: one source only. Add a second independent source URL "
+            "or mark the claim `unverified`."
+        )
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -212,6 +229,9 @@ class MemoryStore:
                 raise SecretRefusedError(
                     f"Refused to store memory: detected {secret_reason}."
                 )
+
+        if category == "research":
+            _require_research_sources(f"{clean_body}\n{clean_source}\n{clean_tags}")
 
         title_norm = _normalize_key(clean_title)
         now = _utc_now()
