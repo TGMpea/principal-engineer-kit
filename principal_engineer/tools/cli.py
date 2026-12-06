@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
@@ -152,272 +153,302 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+@dataclass(frozen=True)
+class _Ctx:
+    """Resolved locations shared by every command handler."""
+
+    repo_root: Path
+    data_dir: Path
+    project_dir: Path
+
+    def installer(self) -> Installer:
+        return Installer(self.repo_root, data_dir=self.data_dir, project_dir=self.project_dir)
+
+
+def _print_changes(res: dict) -> None:
+    for ch in res["changes"]:
+        print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
+
+
+def _print_install_result(res: dict) -> None:
+    prefix = "[DRY-RUN] " if res["dry_run"] else ""
+    print(f"{prefix}Scope: {res['scope']}")
+    print(f"{prefix}Installed agents: {', '.join(res['installed_agents']) or 'none'}")
+    if res["skipped_agents"]:
+        print(f"{prefix}Skipped: {', '.join(res['skipped_agents'])}")
+    _print_changes(res)
+    for note in res["notes"]:
+        print(f"  Note: {note}")
+
+
+def _cmd_install(args: argparse.Namespace, ctx: _Ctx) -> int:
+    inst = ctx.installer()
+
+    def run(dry: bool) -> dict:
+        return inst.install(
+            scope=args.scope,
+            dry_run=dry,
+            config_path=args.config,
+            allow_self_install=args.allow_self_install,
+        )
+
+    try:
+        interactive = sys.stdin is not None and sys.stdin.isatty()
+        if not args.dry_run and not args.yes and interactive:
+            preview = run(True)
+            _print_install_result(preview)
+            if not preview["changes"]:
+                print("Nothing to change.")
+                return 0
+            answer = input("Apply these changes? [y/N] ").strip().lower()
+            if answer not in ("y", "yes"):
+                print("Aborted. Nothing was written.")
+                return 1
+        res = run(args.dry_run)
+    except SelfInstallError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _print_install_result(res)
+    return 0
+
+
+def _cmd_uninstall(args: argparse.Namespace, ctx: _Ctx) -> int:
+    res = ctx.installer().uninstall(scope=args.scope, dry_run=args.dry_run)
+    prefix = "[DRY-RUN] " if res["dry_run"] else ""
+    print(f"{prefix}Uninstall scope: {res['scope']}")
+    _print_changes(res)
+    return 0
+
+
+def _print_status(st: dict, inst: Installer, pruned: list) -> None:
+    print(f"Scope: {st['scope']} | Data dir: {st['data_dir']}")
+    print(
+        f"Python: {st['python_executable']} "
+        f"({'OK: ' + st['python_detail'] if st['python_ok'] else 'BROKEN: ' + st['python_detail']})"
+    )
+    if st["python_is_venv"] and not is_package_installed():
+        print("  Warning: Python points to a virtualenv; run `principal update` from base Python.")
+    if st["fts5_enabled"] is False:
+        print("  Notice: SQLite FTS5 unavailable; using LIKE fallback search.")
+    for name, info in st["agents"].items():
+        state = "installed" if info["installed"] else ("detected (not installed)" if info["detected"] else "absent")
+        print(f"  - {name}: {state} | {info['enforcement_mode']} | {info['tested_version']}")
+        if info.get("version_warning"):
+            print(f"      Warning: {info['version_warning']}")
+    codex_notice = inst.codex_trust_notice()
+    if codex_notice:
+        print(f"  Notice: {codex_notice}")
+    if pruned:
+        print(f"Pruned {len(pruned)} vanished manifest entr{'y' if len(pruned) == 1 else 'ies'}.")
+    elif st["missing_files"]:
+        print(f"{len(st['missing_files'])} manifest file(s) missing; run `principal status --prune`.")
+    if st["drift_files"]:
+        print("Drift detected (modified outside installer):")
+        for f in st["drift_files"]:
+            print(f"  * {f}")
+
+
+def _cmd_status(args: argparse.Namespace, ctx: _Ctx) -> int:
+    inst = ctx.installer()
+    pruned = inst.prune_manifest() if getattr(args, "prune", False) else []
+    st = inst.status(check_versions=True)
+    if args.json:
+        print(json.dumps(st, indent=2))
+        return 0
+    _print_status(st, inst, pruned)
+    return 0 if st["python_ok"] else 1
+
+
+def _cmd_doctor(args: argparse.Namespace, ctx: _Ctx) -> int:
+    inst = ctx.installer()
+    fixes = _doctor_fixes(inst.status())
+    hook_log = ctx.data_dir / "hooks.log"
+    if hook_log.exists():
+        last = hook_log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
+        print("Last hook calls (hooks.log):")
+        for line in last:
+            print(f"  {line}")
+    else:
+        print("No hook calls recorded yet (hooks.log missing): agents have not fired a hook.")
+    codex_notice = inst.codex_trust_notice()
+    if codex_notice:
+        print(f"Notice: {codex_notice}")
+    if not fixes:
+        print("OK: no problems found.")
+        return 0
+    for fix in fixes:
+        print(f"- {fix}")
+    return 1
+
+
+def _cmd_mem(args: argparse.Namespace, ctx: _Ctx) -> int:
+    store = MemoryStore(ctx.data_dir / "memory.db")
+    core = CoreMemoryManager(ctx.data_dir)
+    try:
+        if args.mem_cmd == "search":
+            rows = store.search(args.query, project=args.project, category=args.category, limit=args.limit)
+            print(json.dumps(rows, indent=2, ensure_ascii=False))
+        elif args.mem_cmd == "add":
+            res = store.add(args.title, args.body, category=args.category, project=args.project, tags=args.tags)
+            print(json.dumps(res, ensure_ascii=False))
+        elif args.mem_cmd == "supersede":
+            res = store.supersede(args.old_id, args.title, args.body, reason=args.reason)
+            print(json.dumps(res, ensure_ascii=False))
+        elif args.mem_cmd == "core":
+            if args.add:
+                lines = core.add_line(args.add, project=args.project)
+                print(f"Added. Lines ({len(lines)}):")
+            print(core.show_core(args.project))
+        elif args.mem_cmd == "stats":
+            print(json.dumps(store.stats(), indent=2, ensure_ascii=False))
+        else:
+            return 1
+    except (SecretRefusedError, ValueError, KeyError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _cmd_handoff(args: argparse.Namespace, ctx: _Ctx) -> int:
+    store = MemoryStore(ctx.data_dir / "memory.db")
+    out_path = build_handoff(ctx.project_dir, store=store, next_step=args.next_step, traps=args.traps)
+    print(f"Updated {out_path}")
+    return 0
+
+
+def _cmd_repomap(args: argparse.Namespace, ctx: _Ctx) -> int:
+    out = generate_repomap(ctx.project_dir, output_path=args.output, max_lines=args.max_lines)
+    if args.output:
+        print(f"Wrote repo map to {args.output}")
+    else:
+        sys.stdout.write(out)
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace, ctx: _Ctx) -> int:
+    cmd = [c for c in args.cmd if c != "--"] if args.cmd[:1] == ["--"] else list(args.cmd)
+    if not cmd:
+        print("Usage: principal run -- <command...>", file=sys.stderr)
+        return 2
+    code, trimmed, _log = run_trimmed(cmd, log_dir=ctx.project_dir / ".principal" / "logs", cwd=ctx.project_dir)
+    sys.stdout.write(trimmed)
+    return code
+
+
+def _cmd_panel(args: argparse.Namespace, ctx: _Ctx) -> int:
+    from principal_engineer.panel.app import launch_panel
+
+    return launch_panel(ctx.repo_root, data_dir=ctx.data_dir, project_dir=ctx.project_dir, scope=args.scope)
+
+
+def _cmd_research(args: argparse.Namespace, ctx: _Ctx) -> int:
+    srv = ResearchMCPServer(ctx.data_dir)
+    try:
+        if args.res_cmd == "search":
+            out = srv.web_search(args.query, max_results=args.max_results, task_id=args.task_id)
+        elif args.res_cmd == "read":
+            out = srv.web_read(args.url, focus_query=args.focus, task_id=args.task_id)
+        elif args.res_cmd == "stats":
+            out = srv.cache.stats()
+        else:
+            return 1
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _manage_git_hook(args: argparse.Namespace, ctx: _Ctx) -> int:
+    from principal_engineer.tools.githook import install_git_hook, remove_git_hook
+
+    if args.remove_git_hook:
+        print("Removed pre-commit hook." if remove_git_hook(ctx.project_dir) else "No Principal hook found.")
+        return 0
+    try:
+        hook = install_git_hook(ctx.project_dir, data_dir=ctx.data_dir if args.data_dir else None)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"Installed pre-commit hook: {hook}")
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace, ctx: _Ctx) -> int:
+    if args.install_git_hook or args.remove_git_hook:
+        return _manage_git_hook(args, ctx)
+    raw_checks = [c.strip() for c in args.checks.split(",") if c.strip()]
+    invalid = [c for c in raw_checks if c != "all" and c not in ALL_CHECKS]
+    if invalid:
+        print(f"Unknown verify check(s): {', '.join(invalid)}", file=sys.stderr)
+        return 2
+    res = run_verify(
+        ctx.repo_root,
+        ctx.project_dir,
+        data_dir=ctx.data_dir,
+        checks=raw_checks,
+        files=args.files,
+        config=ctx.installer().load_config(),
+    )
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"Verify passed: {res['passed']} (checks: {', '.join(res['checks'])})")
+        for err in res["errors"]:
+            print(f"  FAIL: {err}")
+        for warn in res["warnings"]:
+            print(f"  WARN: {warn}")
+    return 0 if res["passed"] else 1
+
+
+def _cmd_budgets(args: argparse.Namespace, ctx: _Ctx) -> int:
+    report = measure_token_report(ctx.repo_root, data_dir=ctx.data_dir, project_dir=ctx.project_dir)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        m = report["metrics"]
+        print(f"Budgets passed: {report['passed']}")
+        print(
+            f"  always_on_tokens:     {m['always_on_tokens']} / {m['always_on_limit']}\n"
+            f"  session_start_tokens: {m['session_start_tokens']}\n"
+            f"  mcp_schema_tokens:    {m['mcp_schema_tokens']}\n"
+            f"  sample_search_tokens: {m['sample_search_tokens']} / {m['search_result_limit']}\n"
+            f"  skill_lines:          {m['skill_lines']}\n"
+            f"  index_lines:          {m['index_lines']}\n"
+            f"  handoff_lines:        {m['handoff_lines']}"
+        )
+        for fail in report["failures"]:
+            print(f"  FAIL: {fail}")
+    return 0 if report["passed"] else 1
+
+
+_COMMANDS = {
+    "install": _cmd_install,
+    "update": _cmd_install,
+    "uninstall": _cmd_uninstall,
+    "status": _cmd_status,
+    "doctor": _cmd_doctor,
+    "mem": _cmd_mem,
+    "handoff": _cmd_handoff,
+    "repomap": _cmd_repomap,
+    "run": _cmd_run,
+    "panel": _cmd_panel,
+    "research": _cmd_research,
+    "verify": _cmd_verify,
+    "budgets": _cmd_budgets,
+}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    repo_root = _default_repo_root()
-    project_dir = Path(args.project_dir).resolve() if args.project_dir else Path.cwd().resolve()
-    data_dir = Path(args.data_dir).resolve() if args.data_dir else (Path.home() / ".principal").resolve()
-
-    if args.command in ("install", "update"):
-        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        def _run(dry: bool) -> dict:
-            return inst.install(
-                scope=args.scope,
-                dry_run=dry,
-                config_path=args.config,
-                allow_self_install=args.allow_self_install,
-            )
-
-        def _show(res: dict) -> None:
-            prefix = "[DRY-RUN] " if res["dry_run"] else ""
-            print(f"{prefix}Scope: {res['scope']}")
-            print(f"{prefix}Installed agents: {', '.join(res['installed_agents']) or 'none'}")
-            if res["skipped_agents"]:
-                print(f"{prefix}Skipped: {', '.join(res['skipped_agents'])}")
-            for ch in res["changes"]:
-                print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
-            for note in res["notes"]:
-                print(f"  Note: {note}")
-
-        try:
-            interactive = sys.stdin is not None and sys.stdin.isatty()
-            if not args.dry_run and not args.yes and interactive:
-                preview = _run(True)
-                _show(preview)
-                if not preview["changes"]:
-                    print("Nothing to change.")
-                    return 0
-                answer = input("Apply these changes? [y/N] ").strip().lower()
-                if answer not in ("y", "yes"):
-                    print("Aborted. Nothing was written.")
-                    return 1
-            res = _run(args.dry_run)
-        except SelfInstallError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
-        _show(res)
-        return 0
-
-    if args.command == "uninstall":
-        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        res = inst.uninstall(scope=args.scope, dry_run=args.dry_run)
-        prefix = "[DRY-RUN] " if res["dry_run"] else ""
-        print(f"{prefix}Uninstall scope: {res['scope']}")
-        for ch in res["changes"]:
-            print(f"  - [{ch['agent']}] {ch['action']}: {ch['target']}")
-        return 0
-
-    if args.command == "status":
-        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        pruned = inst.prune_manifest() if getattr(args, "prune", False) else []
-        st = inst.status(check_versions=True)
-        if args.json:
-            print(json.dumps(st, indent=2))
-            return 0
-        print(f"Scope: {st['scope']} | Data dir: {st['data_dir']}")
-        print(
-            f"Python: {st['python_executable']} "
-            f"({'OK: ' + st['python_detail'] if st['python_ok'] else 'BROKEN: ' + st['python_detail']})"
-        )
-        if st["python_is_venv"] and not is_package_installed():
-            print("  Warning: Python points to a virtualenv; run `principal update` from base Python.")
-        if st["fts5_enabled"] is False:
-            print("  Notice: SQLite FTS5 unavailable; using LIKE fallback search.")
-        for name, info in st["agents"].items():
-            state = "installed" if info["installed"] else ("detected (not installed)" if info["detected"] else "absent")
-            print(f"  - {name}: {state} | {info['enforcement_mode']} | {info['tested_version']}")
-            if info.get("version_warning"):
-                print(f"      Warning: {info['version_warning']}")
-        codex_notice = inst.codex_trust_notice()
-        if codex_notice:
-            print(f"  Notice: {codex_notice}")
-        if pruned:
-            print(f"Pruned {len(pruned)} vanished manifest entr{'y' if len(pruned) == 1 else 'ies'}.")
-        elif st["missing_files"]:
-            print(f"{len(st['missing_files'])} manifest file(s) missing; run `principal status --prune`.")
-        if st["drift_files"]:
-            print("Drift detected (modified outside installer):")
-            for f in st["drift_files"]:
-                print(f"  * {f}")
-        return 0 if st["python_ok"] else 1
-
-    if args.command == "doctor":
-        doctor_inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        st = doctor_inst.status()
-        fixes = _doctor_fixes(st)
-        hook_log = data_dir / "hooks.log"
-        if hook_log.exists():
-            last = hook_log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
-            print("Last hook calls (hooks.log):")
-            for line in last:
-                print(f"  {line}")
-        else:
-            print("No hook calls recorded yet (hooks.log missing): agents have not fired a hook.")
-        codex_notice = doctor_inst.codex_trust_notice()
-        if codex_notice:
-            print(f"Notice: {codex_notice}")
-        if not fixes:
-            print("OK: no problems found.")
-            return 0
-        for fix in fixes:
-            print(f"- {fix}")
-        return 1
-
-    if args.command == "mem":
-        store = MemoryStore(data_dir / "memory.db")
-        core = CoreMemoryManager(data_dir)
-        try:
-            if args.mem_cmd == "search":
-                rows = store.search(
-                    args.query, project=args.project, category=args.category, limit=args.limit
-                )
-                print(json.dumps(rows, indent=2, ensure_ascii=False))
-                return 0
-            if args.mem_cmd == "add":
-                res = store.add(
-                    args.title, args.body, category=args.category, project=args.project, tags=args.tags
-                )
-                print(json.dumps(res, ensure_ascii=False))
-                return 0
-            if args.mem_cmd == "supersede":
-                res = store.supersede(args.old_id, args.title, args.body, reason=args.reason)
-                print(json.dumps(res, ensure_ascii=False))
-                return 0
-            if args.mem_cmd == "core":
-                if args.add:
-                    lines = core.add_line(args.add, project=args.project)
-                    print(f"Added. Lines ({len(lines)}):")
-                print(core.show_core(args.project))
-                return 0
-            if args.mem_cmd == "stats":
-                print(json.dumps(store.stats(), indent=2, ensure_ascii=False))
-                return 0
-        except (SecretRefusedError, ValueError, KeyError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-
-    if args.command == "handoff":
-        store = MemoryStore(data_dir / "memory.db")
-        out_path = build_handoff(
-            project_dir, store=store, next_step=args.next_step, traps=args.traps
-        )
-        print(f"Updated {out_path}")
-        return 0
-
-    if args.command == "repomap":
-        out = generate_repomap(project_dir, output_path=args.output, max_lines=args.max_lines)
-        if args.output:
-            print(f"Wrote repo map to {args.output}")
-        else:
-            sys.stdout.write(out)
-        return 0
-
-    if args.command == "run":
-        cmd = [c for c in args.cmd if c != "--"] if args.cmd[:1] == ["--"] else list(args.cmd)
-        if not cmd:
-            print("Usage: principal run -- <command...>", file=sys.stderr)
-            return 2
-        code, trimmed, _log = run_trimmed(cmd, log_dir=project_dir / ".principal" / "logs", cwd=project_dir)
-        sys.stdout.write(trimmed)
-        return code
-
-    if args.command == "panel":
-        from principal_engineer.panel.app import launch_panel
-
-        return launch_panel(repo_root, data_dir=data_dir, project_dir=project_dir, scope=args.scope)
-
-    if args.command == "research":
-        srv = ResearchMCPServer(data_dir)
-        try:
-            if args.res_cmd == "search":
-                print(
-                    json.dumps(
-                        srv.web_search(
-                            args.query, max_results=args.max_results, task_id=args.task_id
-                        ),
-                        indent=2,
-                        ensure_ascii=False,
-                    )
-                )
-                return 0
-            if args.res_cmd == "read":
-                print(
-                    json.dumps(
-                        srv.web_read(args.url, focus_query=args.focus, task_id=args.task_id),
-                        indent=2,
-                        ensure_ascii=False,
-                    )
-                )
-                return 0
-            if args.res_cmd == "stats":
-                print(json.dumps(srv.cache.stats(), indent=2, ensure_ascii=False))
-                return 0
-        except Exception as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-
-    if args.command == "verify" and (args.install_git_hook or args.remove_git_hook):
-        from principal_engineer.tools.githook import install_git_hook, remove_git_hook
-
-        if args.remove_git_hook:
-            print("Removed pre-commit hook." if remove_git_hook(project_dir) else "No Principal hook found.")
-            return 0
-        try:
-            hook = install_git_hook(project_dir, data_dir=data_dir if args.data_dir else None)
-        except FileNotFoundError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
-        print(f"Installed pre-commit hook: {hook}")
-        return 0
-
-    if args.command == "verify":
-        raw_checks = [c.strip() for c in args.checks.split(",") if c.strip()]
-        invalid = [c for c in raw_checks if c != "all" and c not in ALL_CHECKS]
-        if invalid:
-            print(f"Unknown verify check(s): {', '.join(invalid)}", file=sys.stderr)
-            return 2
-        inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
-        cfg = inst.load_config()
-        res = run_verify(
-            repo_root,
-            project_dir,
-            data_dir=data_dir,
-            checks=raw_checks,
-            files=args.files,
-            config=cfg,
-        )
-        if args.json:
-            print(json.dumps(res, indent=2))
-        else:
-            print(f"Verify passed: {res['passed']} (checks: {', '.join(res['checks'])})")
-            for err in res["errors"]:
-                print(f"  FAIL: {err}")
-            for warn in res["warnings"]:
-                print(f"  WARN: {warn}")
-        return 0 if res["passed"] else 1
-
-    if args.command == "budgets":
-        report = measure_token_report(repo_root, data_dir=data_dir, project_dir=project_dir)
-        if args.json:
-            print(json.dumps(report, indent=2))
-        else:
-            m = report["metrics"]
-            print(f"Budgets passed: {report['passed']}")
-            print(
-                f"  always_on_tokens:     {m['always_on_tokens']} / {m['always_on_limit']}\n"
-                f"  session_start_tokens: {m['session_start_tokens']}\n"
-                f"  mcp_schema_tokens:    {m['mcp_schema_tokens']}\n"
-                f"  sample_search_tokens: {m['sample_search_tokens']} / {m['search_result_limit']}\n"
-                f"  skill_lines:          {m['skill_lines']}\n"
-                f"  index_lines:          {m['index_lines']}\n"
-                f"  handoff_lines:        {m['handoff_lines']}"
-            )
-            for fail in report["failures"]:
-                print(f"  FAIL: {fail}")
-        return 0 if report["passed"] else 1
-
-    return 1
+    ctx = _Ctx(
+        repo_root=_default_repo_root(),
+        data_dir=Path(args.data_dir).resolve() if args.data_dir else (Path.home() / ".principal").resolve(),
+        project_dir=Path(args.project_dir).resolve() if args.project_dir else Path.cwd().resolve(),
+    )
+    handler = _COMMANDS.get(args.command)
+    return handler(args, ctx) if handler else 1
 
 
 if __name__ == "__main__":
