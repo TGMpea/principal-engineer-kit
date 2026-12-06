@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-06
+## [0.1.2] - 2026-12-06
+
+### Fixed
+- Release 0.1.1 on PyPI was built from a working tree that held unfinished, uncommitted control-panel code (`panel/server.py`, a changed `panel/app.py`, no `web/` assets). 0.1.2 contains the same changes as 0.1.1 minus that code; use 0.1.2 and skip 0.1.1.
+
+## [0.1.1] - 2026-12-06 (yanked: contained unfinished panel code)
 
 ### Added
 - `verify` checks done-card evidence: cited paths must exist and cited commands must appear in the commands recorded by the `post_tool` hook (warn-only unless `verify.evidence_claims_block`).
