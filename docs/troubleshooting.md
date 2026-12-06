@@ -7,11 +7,11 @@ If you upgraded Python or deleted a virtual environment that `principal install`
 ## 2. Windows `python3` alias opens Microsoft Store
 `principal-engineer` records `sys.executable` (the exact running Python binary) inside hook and MCP configs rather than relying on `python3` in `PATH`, and invokes scripts directly without shell syntax (`cmd`/`PowerShell`). If you ever see a Store prompt when typing `python` manually, install Python 3.10+ from python.org or disable the App Execution Alias in Windows Settings.
 
-## 3. `principal panel` says `tkinter` is unavailable (minimal Linux)
-Some minimal Linux distributions split `tkinter` into a separate OS package.
-- **Fix (Debian/Ubuntu):** `sudo apt-get install python3-tk`
-- **Fix (Fedora):** `sudo dnf install python3-tkinter`
-- All CLI commands (`install`, `status`, `verify`, `mem`, `handoff`, `repomap`) still work without `tkinter`.
+## 3. `principal panel` opens nothing or shows a blank page
+The panel is a local web page served on `127.0.0.1`. It opens in an Edge/Chrome/Brave app window if one is installed, otherwise in your default browser.
+- Check that a browser is installed and that nothing blocks `127.0.0.1` (some proxies or security tools do).
+- A page that loads but shows errors usually means the session token expired: close the window and run `principal panel` again.
+- All CLI commands (`install`, `status`, `verify`, `mem`, `handoff`, `repomap`) work without the panel.
 
 ## 4. `principal status` shows `SQLite FTS5 unavailable; using LIKE fallback`
 If your system's Python/SQLite build omits the FTS5 extension, `MemoryStore` automatically falls back to case-insensitive SQL `LIKE` search. Everything continues working offline with no extra action required.

@@ -146,7 +146,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rr.add_argument("--task-id", default="cli")
     res_sub.add_parser("stats", help="Show research cache and request statistics.")
 
-    p_pan = sub.add_parser("panel", help="Open the compact native desktop control panel.")
+    p_pan = sub.add_parser("panel", help="Open the local web control panel (127.0.0.1, token-protected).")
     p_pan.add_argument("--scope", choices=["global", "project"], default=None)
 
     return parser

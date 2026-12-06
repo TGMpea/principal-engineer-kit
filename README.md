@@ -9,7 +9,7 @@
 - **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store (`~/.principal/memory.db`) shared across all installed agents, with only a tiny core loaded at startup.
 - **Keep context cheap:** Plans split into small task cards plus one overwritten handoff note; hooks and scripts handle saving, repo mapping, and log trimming at near-zero LLM token cost.
 - **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks. It checks that the evidence a task card cites exists (files, and commands the agent actually ran), that `feasibility.md` holds real values, and that a session editing three or more files has a task card.
-- **Local-first & offline:** Memory, planning, repo mapping, verification, and the desktop control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
+- **Local-first & offline:** Memory, planning, repo mapping, verification, and the local control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
 
 ## Supported agents
 
@@ -68,7 +68,7 @@ Needs `python` (or `python3`) on PATH. Not live-verified yet (only `claude plugi
 | `principal verify` | Run `budgets`, `evidence`, `patterns`, `integrity` (`--checks`, `--json`) |
 | `principal verify --install-git-hook` | Git `pre-commit` hook running `verify`; works with any agent, including Codex (`--remove-git-hook` undoes it) |
 | `principal budgets` | Measure token and line-count budgets |
-| `principal panel` | Native `tkinter` control panel, no open ports |
+| `principal panel` | Local web control panel on `127.0.0.1` (random port, per-session token, closes when the window closes) |
 | `principal uninstall` | Revert generated blocks, skills, hooks, MCP registrations (`--dry-run`, `--scope`) |
 | `principal mem <cmd>` | `search`, `add`, `supersede`, `core`, `stats` on the shared memory store |
 | `principal handoff` / `repomap` / `run` | Overwrite `.principal/plan/handoff.md`, build a symbol map, run a command with trimmed output |
@@ -85,6 +85,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 - Managed text lives in marked blocks or JSON entries tagged `_managed_by: "principal-engineer"`; your own content is preserved on update and uninstall.
 - Each file is backed up once under `~/.principal/backups/` before its first edit; `manifest.json` records what was written. Writes are atomic.
 - `--dry-run` shows the full plan without touching anything. Uninstall restores the original tree.
+- The control panel listens only on `127.0.0.1`, needs a per-session token for every API call (reads included), rejects foreign `Host` headers, and stops when its window closes. Other users or processes on the same machine can still reach the port, so close it when you are done.
 - Secret-looking text is refused by the memory store. No network use unless you enable `research`.
 - Project-scope install inside this tool's own checkout is refused without `--allow-self-install`.
 

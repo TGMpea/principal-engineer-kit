@@ -33,4 +33,4 @@ principal = "principal_engineer.tools.cli:main"
 include = ["principal_engineer*"]
 
 [tool.setuptools.package-data]
-principal_engineer = ["config.example.json", "features/**/*.md"]
+principal_engineer = ["config.example.json", "features/**/*.md", "panel/web/*"]

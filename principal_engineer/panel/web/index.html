@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="panel-token" content="__PANEL_TOKEN__" />
+  <title>Principal Engineer — Control Panel</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="viewport">
+    <main class="panel-shell" role="application" aria-label="Principal Engineer Control Panel">
+      <button type="button" class="panel-close-btn" id="btnClosePanel" title="Close Panel" aria-label="Close Panel">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4.2 4.2L11.8 11.8M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <!-- Header -->
+      <header class="panel-header">
+        <div class="brand-block">
+          <h1 class="brand-title">Principal Engineer</h1>
+          <p class="brand-subtitle">Local-first control deck</p>
+        </div>
+
+        <nav class="tab-bar" role="tablist" aria-label="Panel Sections">
+          <div class="tab-indicator" id="tabIndicator" aria-hidden="true"></div>
+          <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="control">
+            Features &amp; Gate
+          </button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="memory">
+            Memory
+          </button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="settings">
+            Settings &amp; Status
+          </button>
+        </nav>
+      </header>
+
+      <!-- Tab Panels Container -->
+      <div class="tab-stage">
+        <!-- TAB 1: Features & Gate -->
+        <section class="tab-panel is-active" id="tab-control" role="tabpanel">
+          <!-- Feature Cards List -->
+          <div class="section-head">
+            <span class="section-label">Active Capabilities</span>
+            <span class="section-meta" id="agentsSummaryMeta"></span>
+          </div>
+
+          <div class="feature-stack" id="featureStack">
+            <!-- Dynamically rendered custom feature cards -->
+          </div>
+
+          <!-- Bulk Control Card (inspired by Allow All / Change aesthetic) -->
+          <div class="bulk-card" id="bulkCard">
+            <div class="bulk-left">
+              <span class="status-dot" id="bulkStatusDot" aria-hidden="true"></span>
+              <div class="bulk-title-wrap">
+                <span class="bulk-title blur-swap" id="bulkPresetText">
+                  <span class="blur-swap-text">Custom Mix</span>
+                </span>
+                <span class="bulk-sub" id="bulkPresetSub">Apply a preset across all agents</span>
+              </div>
+            </div>
+            <div class="custom-dropdown bulk-dropdown" id="bulkDropdown">
+              <button type="button" class="dropdown-trigger dropdown-trigger--compact" aria-expanded="false">
+                <span class="trigger-label blur-swap">
+                  <span class="blur-swap-text">Change</span>
+                </span>
+                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3.5 5.75L8 10.25L12.5 5.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <div class="slide-panel dropdown-menu dropdown-menu--right">
+                <div class="slide-panel-inner">
+                  <div class="dropdown-options" id="bulkOptions">
+                    <!-- Rendered in JS -->
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Feasibility Gate Strictness Expandable Card -->
+          <div class="soft-card gate-card" id="gateCard">
+            <div class="gate-header">
+              <div class="gate-title-group">
+                <span class="card-heading">Feasibility Gate</span>
+                <span class="gate-current-pill">
+                  <span class="pill-kicker">Mode:</span>
+                  <span class="blur-swap" id="gateSelectedText">
+                    <span class="blur-swap-text">Usually</span>
+                  </span>
+                </span>
+              </div>
+              <button type="button" class="expand-pill-btn" id="gateExpandBtn" aria-expanded="true">
+                <span class="blur-swap" id="gateExpandLabel">
+                  <span class="blur-swap-text">Hide</span>
+                </span>
+                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3.5 5.75L8 10.25L12.5 5.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="slide-panel is-open" id="gateOptionsPanel">
+              <div class="slide-panel-inner">
+                <div class="strictness-list" id="strictnessList">
+                  <!-- Rendered in JS -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer Actions -->
+          <footer class="action-bar">
+            <div class="action-status">
+              <span class="blur-swap" id="actionStatusText">
+                <span class="blur-swap-text">Ready</span>
+              </span>
+            </div>
+            <div class="action-buttons">
+              <button type="button" class="pill-btn pill-btn--ghost" id="btnSaveOnly">
+                Save Config
+              </button>
+              <button type="button" class="pill-btn pill-btn--primary" id="btnPreviewApply">
+                Preview &amp; Apply
+              </button>
+            </div>
+          </footer>
+        </section>
+
+        <!-- TAB 2: Memory -->
+        <section class="tab-panel" id="tab-memory" role="tabpanel" hidden>
+          <div class="memory-toolbar">
+            <div class="search-field">
+              <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="M13.5 13.5L17 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              <input
+                type="text"
+                id="memorySearchInput"
+                class="soft-input"
+                placeholder="Search local memory..."
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="custom-dropdown memory-cat-dropdown" id="memoryCategoryDropdown">
+              <button type="button" class="dropdown-trigger" aria-expanded="false">
+                <span class="trigger-label blur-swap" id="memoryCatLabel">
+                  <span class="blur-swap-text">All categories</span>
+                </span>
+                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3.5 5.75L8 10.25L12.5 5.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <div class="slide-panel dropdown-menu dropdown-menu--right">
+                <div class="slide-panel-inner">
+                  <div class="dropdown-options" id="memoryCategoryOptions">
+                    <!-- Rendered in JS -->
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="pill-btn pill-btn--ghost" id="btnMemoryRefresh">
+              Search
+            </button>
+          </div>
+
+          <div class="memory-list" id="memoryList">
+            <!-- Rendered in JS -->
+          </div>
+        </section>
+
+        <!-- TAB 3: Settings & Status -->
+        <section class="tab-panel" id="tab-settings" role="tabpanel" hidden>
+          <!-- Research Settings Card -->
+          <div class="soft-card settings-card">
+            <div class="card-heading-row">
+              <span class="card-heading">Web Research</span>
+              <span class="muted-tag">MCP Optional</span>
+            </div>
+
+            <!-- Provider Row -->
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-title">Search Provider</span>
+                <span class="setting-desc">Engine used by principal-research MCP</span>
+              </div>
+              <div class="custom-dropdown provider-dropdown" id="providerDropdown">
+                <button type="button" class="dropdown-trigger" aria-expanded="false">
+                  <span class="trigger-label blur-swap" id="providerLabel">
+                    <span class="blur-swap-text">DuckDuckGo</span>
+                  </span>
+                  <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3.5 5.75L8 10.25L12.5 5.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <div class="slide-panel dropdown-menu dropdown-menu--right">
+                  <div class="slide-panel-inner">
+                    <div class="dropdown-options" id="providerOptions">
+                      <!-- Rendered in JS -->
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Slider Row -->
+            <div class="setting-row setting-row--stack">
+              <div class="slider-header">
+                <div class="setting-info">
+                  <span class="setting-title">Max Requests / Task</span>
+                  <span class="setting-desc">Per-task cap on live web research calls</span>
+                </div>
+                <div class="slider-readout">
+                  <span class="blur-swap" id="sliderValueText">
+                    <span class="blur-swap-text">10</span>
+                  </span>
+                  <span class="slider-unit">req</span>
+                </div>
+              </div>
+
+              <div
+                class="custom-slider"
+                id="maxReqSlider"
+                role="slider"
+                tabindex="0"
+                aria-label="Max requests per task"
+                aria-valuemin="1"
+                aria-valuemax="50"
+                aria-valuenow="10"
+              >
+                <div class="slider-track">
+                  <div class="slider-fill" id="sliderFill"></div>
+                </div>
+                <div class="slider-thumb" id="sliderThumb"></div>
+              </div>
+              <div class="slider-ticks" aria-hidden="true">
+                <span>1</span>
+                <span>10</span>
+                <span>25</span>
+                <span>50</span>
+              </div>
+            </div>
+
+            <!-- API Key Row -->
+            <div class="setting-row setting-row--stack">
+              <div class="setting-info">
+                <span class="setting-title">Provider API Key</span>
+                <span class="setting-desc">Stored locally in secrets.json only (never in config)</span>
+              </div>
+              <div class="key-input-row">
+                <input
+                  type="password"
+                  id="apiKeyInput"
+                  class="soft-input"
+                  placeholder="Enter API key for selected provider..."
+                  autocomplete="off"
+                />
+                <button type="button" class="pill-btn pill-btn--primary" id="btnSaveKey">
+                  Save Key
+                </button>
+              </div>
+              <div class="key-status-strip" id="keyStatusStrip">
+                <!-- Rendered in JS -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Verify Guard Card -->
+          <div class="soft-card settings-card">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-title">Block Stop on Stubs / Patterns</span>
+                <span class="setting-desc">Enforce verify.patterns_block_stop during Stop hook</span>
+              </div>
+              <div class="switch-group">
+                <span class="switch-state-label blur-swap" id="verifySwitchLabel">
+                  <span class="blur-swap-text">Warn only</span>
+                </span>
+                <button
+                  type="button"
+                  class="custom-switch"
+                  id="verifySwitch"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="Block stop on stubs and forbidden patterns"
+                >
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- System Status Card -->
+          <div class="soft-card status-card">
+            <div class="card-heading-row">
+              <span class="card-heading">Runtime &amp; Diagnostics</span>
+              <button type="button" class="expand-pill-btn" id="statusExpandBtn" aria-expanded="true">
+                <span class="blur-swap" id="statusExpandLabel">
+                  <span class="blur-swap-text">Hide</span>
+                </span>
+                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3.5 5.75L8 10.25L12.5 5.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+            <div class="slide-panel is-open" id="statusDetailsPanel">
+              <div class="slide-panel-inner">
+                <div class="status-grid" id="statusGrid">
+                  <!-- Rendered in JS -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Custom Slide-Open Modal / Drawer -->
+  <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+    <div class="modal-sheet" id="modalSheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modalTitle">Confirm Action</h2>
+        <button type="button" class="icon-close-btn" id="modalCloseBtn" aria-label="Close">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <!-- Custom Slide-In Toast Stack -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

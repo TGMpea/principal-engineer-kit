@@ -5,12 +5,16 @@ from __future__ import annotations
 import importlib
 import json
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.panel.controller import PanelController
+from principal_engineer.panel.server import create_panel_server
 
 PKG_ROOT = Path(__file__).resolve().parent.parent / "principal_engineer"
 
@@ -106,6 +110,156 @@ class TestPanelController(unittest.TestCase):
     def test_panel_app_module_imports_cleanly(self) -> None:
         mod = importlib.import_module("principal_engineer.panel.app")
         self.assertTrue(callable(mod.launch_panel))
+
+
+class TestPanelServer(unittest.TestCase):
+    """Headless HTTP API & CSRF tests for the custom local Web UI panel server."""
+
+    def _request(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        body: dict | None = None,
+        token: str | None = None,
+    ) -> tuple[int, str]:
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers: dict[str, str] = {}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        if token is not None:
+            headers["X-Panel-Token"] = token
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read().decode("utf-8")
+        except urllib.error.HTTPError as err:
+            try:
+                return err.code, err.read().decode("utf-8")
+            finally:
+                err.close()
+
+    def test_api_reads_need_token_and_foreign_host_is_rejected(self) -> None:
+        import http.client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            home, proj, data = base / "home", base / "proj", base / "data"
+            home.mkdir()
+            proj.mkdir()
+            MemoryStore(data / "memory.db").add("Secret fact", "private body", category="fact", project="demo")
+            ctrl = PanelController(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            server = create_panel_server(ctrl, scope="global", host="127.0.0.1", port=0)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+            thread.start()
+            try:
+                url = server.url.rstrip("/")
+                for path in ("/api/state", "/api/memory?query=Secret"):
+                    status, body = self._request(url + path)
+                    self.assertEqual(status, 403, path)
+                    self.assertNotIn("private body", body)
+                port = server.server_address[1]
+                for host in ("evil.example", f"evil.example:{port}", f"127.0.0.1.evil.example:{port}"):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("GET", "/api/state", headers={"Host": host, "X-Panel-Token": server.token})
+                    resp = conn.getresponse()
+                    resp.read()
+                    conn.close()
+                    self.assertEqual(resp.status, 403, host)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_static_assets_csrf_and_endpoints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            home = base / "home"
+            proj = base / "proj"
+            data = base / "data"
+            (home / ".claude").mkdir(parents=True)
+            (home / ".codex").mkdir(parents=True)
+            (home / ".gemini" / "config").mkdir(parents=True)
+            proj.mkdir()
+
+            store = MemoryStore(data / "memory.db")
+            created = store.add("Panel Test Fact", "Stored for UI check", category="fact", project="demo")
+
+            ctrl = PanelController(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
+            server = create_panel_server(ctrl, scope="global", host="127.0.0.1", port=0)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+            thread.start()
+            try:
+                base_url = server.url.rstrip("/")
+
+                # 1. Static HTML/CSS/JS serve cleanly and inject per-session CSRF token.
+                st_html, html = self._request(f"{base_url}/")
+                self.assertEqual(st_html, 200)
+                self.assertIn(server.token, html)
+                self.assertNotIn("__PANEL_TOKEN__", html)
+
+                st_css, css = self._request(f"{base_url}/styles.css")
+                self.assertEqual(st_css, 200)
+                self.assertIn(".blur-swap-text", css)
+
+                st_js, js = self._request(f"{base_url}/app.js")
+                self.assertEqual(st_js, 200)
+                self.assertIn("blurSwapText", js)
+
+                # 2. Mutating requests without CSRF token are rejected (403).
+                st_forbid, _ = self._request(f"{base_url}/api/config", method="POST", body={})
+                self.assertEqual(st_forbid, 403)
+
+                # 3. GET /api/state returns controller state + metadata.
+                st_state, raw_state = self._request(f"{base_url}/api/state", token=server.token)
+                self.assertEqual(st_state, 200)
+                state = json.loads(raw_state)
+                self.assertIn("config", state)
+                self.assertIn("meta", state)
+
+                # 4. POST /api/config saves strictness and slider value.
+                matrix = {
+                    name: list(entry.get("features") or [])
+                    for name, entry in state["config"]["agents"].items()
+                }
+                st_save, raw_save = self._request(
+                    f"{base_url}/api/config",
+                    method="POST",
+                    token=server.token,
+                    body={
+                        "agents_matrix": matrix,
+                        "feasibility_strictness": "always",
+                        "research_cfg": {"provider": "exa", "max_requests_per_task": 18},
+                        "verify_patterns_block": True,
+                    },
+                )
+                self.assertEqual(st_save, 200)
+                saved = json.loads(raw_save)["config"]
+                self.assertEqual(saved["feasibility_strictness"], "always")
+                self.assertEqual(saved["research"]["max_requests_per_task"], 18)
+                self.assertTrue(saved["verify"]["patterns_block_stop"])
+
+                # 5. Memory search, promote, and delete via HTTP API.
+                st_mem, raw_mem = self._request(f"{base_url}/api/memory?query=Panel&project=demo", token=server.token)
+                self.assertEqual(st_mem, 200)
+                items = json.loads(raw_mem)["items"]
+                self.assertEqual(len(items), 1)
+
+                st_del, _ = self._request(
+                    f"{base_url}/api/memory/{created['id']}",
+                    method="DELETE",
+                    token=server.token,
+                )
+                self.assertEqual(st_del, 200)
+
+                # 6. Shutdown signal endpoint flips shutdown_event.
+                self.assertFalse(server.shutdown_event.is_set())
+                st_sd, _ = self._request(f"{base_url}/api/shutdown", method="POST", token=server.token)
+                self.assertEqual(st_sd, 200)
+                self.assertTrue(server.shutdown_event.is_set())
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":
