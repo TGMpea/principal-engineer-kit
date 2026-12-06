@@ -42,6 +42,7 @@ class TestCodexHooks(unittest.TestCase):
             self.assertEqual(len(ours), 1)
             self.assertIn("--agent codex --event stop", ours[0]["hooks"][0]["command"])
             self.assertIn("SessionStart", data["hooks"])
+            self.assertIn("PostToolUse", data["hooks"])  # edits are counted from tool calls
             inst.install(config=_codex_only("global"))  # idempotent
             again = json.loads(hooks_file.read_text(encoding="utf-8"))
             self.assertEqual(len(again["hooks"]["Stop"]), 2)

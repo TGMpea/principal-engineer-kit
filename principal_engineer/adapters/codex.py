@@ -171,7 +171,7 @@ class CodexAdapter(BaseAdapter):
                 )
             )
 
-        hook_events = {"SessionStart": "session_start", "Stop": "stop"}
+        hook_events = {"SessionStart": "session_start", "PostToolUse": "post_tool", "Stop": "stop"}
         hooks = {
             ev: [
                 {
@@ -193,7 +193,7 @@ class CodexAdapter(BaseAdapter):
                 kind="json_merge",
                 json_section="hooks",
                 json_items=hooks,
-                description="Merge Principal Engineer Stop/SessionStart hooks into Codex hooks.json",
+                description="Merge Principal Engineer SessionStart/PostToolUse/Stop hooks into Codex hooks.json",
             )
         )
         plan.notes.append(
