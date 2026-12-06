@@ -10,6 +10,14 @@ Thank you for your interest in contributing! This repository is intentionally sm
 4. **No personal data.** Never commit personal home paths, usernames, API keys, or machine-specific configurations.
 5. **Honest agent labels.** Every adapter must record the exact agent version and verification date and clearly separate hook-enforced features from advisory-only rules.
 
+## Where things live
+
+See the "How it works" section of the README for the code layout. A change usually touches one adapter, one hook handler or one check in `tools/verify.py`, plus a test.
+
+## Before opening a PR
+
+Run the tests and `principal verify`. If your change alters what an agent reads or does, say in the PR which agent you tried it on, and which you did not. Honest "not tested" beats a guess.
+
 ## Running Tests
 
 ```bash

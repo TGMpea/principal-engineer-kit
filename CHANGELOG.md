@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Fixed
+- Codex: the adapter now also installs a `PostToolUse` hook. Before, only `SessionStart` and `Stop` were installed, so the "three edited files need a task card" rule and the command-evidence check never saw Codex edits. Existing Codex users: run `principal update`, then trust the changed hooks once in Codex (`/hooks` in the CLI; Codex Desktop honors that stored trust).
+
+### Changed
+- Internal cleanup with no behavior change: `principal` command handling, hook events and `Installer.install` are split into small functions.
+- README: code layout section; claims about the plugin install and pipx path match what was tested.
+
+### Added
+- Pull request template.
+
 ## [0.2.0] - 2026-12-06
 
 ### Changed
