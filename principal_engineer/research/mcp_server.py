@@ -103,6 +103,18 @@ class ResearchMCPServer:
             http_call=self.http_call,
         )
         self.cache.record_request(task_id, self.provider, "search", key[:12])
+        if not results:
+            # Never cache an empty answer: a blocked or changed page would otherwise look
+            # like "no results" for the whole TTL.
+            hint = (
+                "Search returned no parsable results. DuckDuckGo's HTML endpoint can block "
+                "automated requests or change markup; if this repeats, set research.provider to "
+                "brave, tavily or exa with an API key in <data_dir>/secrets.json. "
+                "Do not treat this as 'nothing exists': say the search failed."
+                if self.provider == "duckduckgo"
+                else "Search returned no results for this query."
+            )
+            return {"cached": False, "provider": self.provider, "results": [], "note": hint}
         self.cache.put(key, "search", self.provider, results)
         return {"cached": False, "provider": self.provider, "results": results}
 

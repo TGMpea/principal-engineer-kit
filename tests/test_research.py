@@ -128,6 +128,25 @@ class TestResearchModule(unittest.TestCase):
             self.assertTrue(cached_brave[0]["metadata_only"])
             self.assertNotIn("snippet", cached_brave[0])
 
+    def test_empty_search_is_not_cached_and_explains_itself(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            (data_dir / "config.json").write_text(
+                json.dumps({"research": {"enabled": True, "provider": "duckduckgo"}}), encoding="utf-8"
+            )
+            pages = ["<html>blocked</html>", '<a class="result__a" href="https://example.org/a">A</a>']
+
+            def fake_http(_u: str, _h: dict, _b: bytes | None, _t: int) -> str:
+                return pages.pop(0)
+
+            srv = ResearchMCPServer(data_dir, http_call=fake_http)
+            first = srv.web_search("same query")
+            self.assertEqual(first["results"], [])
+            self.assertIn("search failed", first["note"])
+            second = srv.web_search("same query")  # would be a stale empty hit if the first were cached
+            self.assertFalse(second["cached"])
+            self.assertEqual(len(second["results"]), 1)
+
     def test_research_memory_requires_source_urls(self) -> None:
         from principal_engineer.memory.store import MemoryStore
 
