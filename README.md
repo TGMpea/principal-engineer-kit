@@ -21,10 +21,17 @@
 
 ## Install
 
-Requirements: **Python 3.10+**, no third-party packages. Not yet on PyPI: install from a clone.
+Requirements: **Python 3.10+**, no third-party packages.
 
 ```bash
-git clone <this repo> && cd principal-engineer
+pipx install principal-engineer   # or: pip install principal-engineer
+principal install
+```
+
+From a clone instead:
+
+```bash
+git clone https://github.com/TGMpea/principal-engineer-kit && cd principal-engineer-kit
 python install.py          # pipx if present, else a private venv in ~/.principal/venv; then runs `principal install`
 # or
 pipx install .             # then: principal install
