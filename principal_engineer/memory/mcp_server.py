@@ -47,7 +47,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "enum": list(VALID_CATEGORIES),
                     "default": "fact",
                 },
-                "project": {"type": "string", "default": "_global"},
+                "project": {"type": "string", "description": "Project slug. Defaults to the current project (working directory name); use `_global` only for facts that apply to every project."},
                 "tags": {"type": "string", "default": ""},
             },
             "required": ["title", "body"],
@@ -73,7 +73,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "project": {"type": "string", "default": "_global"},
+                "project": {"type": "string", "description": "Project slug. Defaults to the current project (working directory name); use `_global` only for facts that apply to every project."},
             },
         },
     },
@@ -83,8 +83,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 class MemoryMCPServer:
     """Handles MCP JSON-RPC requests against a MemoryStore and CoreMemoryManager."""
 
-    def __init__(self, data_dir: str | Path) -> None:
+    def __init__(self, data_dir: str | Path, default_project: str | None = None) -> None:
         self.data_dir = Path(data_dir)
+        # Agents launch the server in the project folder; an omitted `project` means that project,
+        # not `_global` (live evals: agents saved project facts globally when the schema said so).
+        self.default_project = default_project or Path.cwd().name or "_global"
         self.store = MemoryStore(self.data_dir / "memory.db")
         self.core = CoreMemoryManager(self.data_dir)
 
@@ -146,7 +149,7 @@ class MemoryMCPServer:
                     title=str(args.get("title", "")),
                     body=str(args.get("body", "")),
                     category=str(args.get("category", "fact")),
-                    project=str(args.get("project", "_global")),
+                    project=str(args.get("project") or self.default_project),
                     tags=str(args.get("tags", "")),
                 )
                 payload = json.dumps(res, ensure_ascii=False)
@@ -159,7 +162,7 @@ class MemoryMCPServer:
                 )
                 payload = json.dumps(res, ensure_ascii=False)
             elif name == "mem_core":
-                payload = self.core.show_core(str(args.get("project", "_global")))
+                payload = self.core.show_core(str(args.get("project") or self.default_project))
             else:
                 return {
                     "jsonrpc": "2.0",

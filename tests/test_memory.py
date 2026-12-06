@@ -222,3 +222,27 @@ class TestMemoryEngine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMcpDefaultProject(unittest.TestCase):
+    """An omitted `project` means the current project, not `_global` (found by live evals)."""
+
+    def _add(self, server, **args) -> None:
+        resp = server.handle_message({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "mem_add", "arguments": {"title": "Style", "body": "tabs", **args}},
+        })
+        self.assertNotIn("error", resp)
+
+    def test_omitted_project_uses_default_and_explicit_global_is_kept(self) -> None:
+        from principal_engineer.memory.mcp_server import MemoryMCPServer, TOOL_SCHEMAS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            server = MemoryMCPServer(tmp, default_project="demo-proj")
+            self._add(server)
+            self._add(server, title="Global", body="everywhere", project="_global")
+            store = MemoryStore(Path(tmp) / "memory.db")
+            self.assertEqual([r["title"] for r in store.search("tabs", project="demo-proj")], ["Style"])
+            self.assertTrue(store.search("everywhere", project="_global"))
+        add = next(s for s in TOOL_SCHEMAS if s["name"] == "mem_add")
+        self.assertNotIn("default", add["inputSchema"]["properties"]["project"])
