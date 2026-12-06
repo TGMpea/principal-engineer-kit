@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -236,6 +237,173 @@ def _reset_session_edits(data_dir: Path, project: Path) -> None:
         _save_edit_state(data_dir, state)
 
 
+@dataclass
+class _HookCall:
+    """Everything one hook event needs, resolved once."""
+
+    agent: str
+    payload: dict[str, Any]
+    norm: dict[str, Any]
+    data_dir: Path
+    project: Path
+    store: MemoryStore
+    core: CoreMemoryManager
+    with_rules: bool = False
+
+    @property
+    def slug(self) -> str:
+        return self.project.name
+
+    def quiet_result(self) -> tuple[int, dict[str, Any] | None]:
+        """Result for events that print nothing (Antigravity wants an empty JSON object)."""
+        return 0, {} if self.agent == "antigravity" else None
+
+
+HookResult = tuple[int, "dict[str, Any] | str | None"]
+
+
+def _int_setting(cfg: dict[str, Any], key: str, default: int, *, minimum: int | None = None) -> int:
+    """Read an int setting; anything else (bool, string, too small) falls back to `default`."""
+    value = cfg.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool):
+        return default
+    if minimum is not None and value < minimum:
+        return default
+    return value
+
+
+def _read_handoff(project: Path) -> str:
+    handoff_path = project / ".principal" / "plan" / "handoff.md"
+    try:
+        text = handoff_path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""  # missing, unreadable, or a directory: never crash session start
+    return "\n".join(text.splitlines()[:40])
+
+
+def _on_session_start(call: _HookCall) -> HookResult:
+    if str(call.payload.get("source") or "startup") not in ("compact", "resume"):
+        _reset_session_edits(call.data_dir, call.project)  # new session, new scope
+    parts = ["[Principal Engineer] Session context loaded."]
+    if call.with_rules:
+        rules_path = _PACKAGE_ROOT / "features" / "core-bootstrap" / "AGENTS.snippet.md"
+        parts.append(rules_path.read_text(encoding="utf-8").strip())
+    core_text = call.core.show_core(call.slug)
+    if core_text and core_text != "(Core memory is empty.)":
+        parts.append(core_text)
+    handoff_text = _read_handoff(call.project)
+    if handoff_text:
+        parts.append(handoff_text)
+    combined = "\n\n".join(parts)
+
+    if call.agent == "antigravity":
+        return 0, {"injectSteps": [{"systemMessage": {"systemMessage": combined}}]}
+    if call.agent == "codex":
+        # Codex rejects plain-text SessionStart stdout ("invalid session start JSON output").
+        return 0, {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": combined}}
+    return 0, combined
+
+
+def _refresh_handoff(call: _HookCall) -> None:
+    if (call.project / ".principal" / "plan").exists():
+        build_handoff(call.project, store=call.store, project_slug=call.slug)
+
+
+def _on_pre_compact(call: _HookCall) -> HookResult:
+    _refresh_handoff(call)
+    call.store.add(
+        title=f"Pre-compact snapshot ({call.agent})",
+        body=f"Auto-captured handoff refresh before context compaction in {call.slug}.",
+        category="auto_capture",
+        project=call.slug,
+        tags="pre_compact",
+    )
+    return call.quiet_result()
+
+
+def _on_post_tool(call: _HookCall) -> HookResult:
+    norm = call.norm
+    _record_command(call.data_dir, call.project, norm)
+    _record_edits(call.data_dir, call.project, norm)
+    err = norm["error"].strip()
+    if err:
+        args = norm["tool_args"]
+        cmd_hint = str(args.get("CommandLine") or args.get("command") or norm["tool_name"] or "tool")
+        body = f"cmd={cmd_hint[:80]} | err={err[:140]}"
+        if not detect_secret(body):
+            call.store.add(
+                title=f"Failed tool: {norm['tool_name'] or 'command'}",
+                body=body,
+                category="auto_capture",
+                project=call.slug,
+                tags="error",
+            )
+    return call.quiet_result()
+
+
+def _verify_for_stop(call: _HookCall, cfg: dict[str, Any]) -> dict[str, Any]:
+    """Run the Stop-time checks, including the session-scope (card required) rule."""
+    vcfg = cfg.get("verify") or {}
+    res = run_verify(
+        _PACKAGE_ROOT,
+        call.project,
+        data_dir=call.data_dir,
+        checks=("budgets", "evidence", "patterns"),
+        config=cfg or None,
+        patterns_warn_only=not bool(vcfg.get("patterns_block_stop", False)),
+    )
+    scope_errs = check_session_scope(
+        call.project,
+        _session_edits(call.data_dir, call.project),
+        min_files=_int_setting(vcfg, "card_required_min_files", DEFAULT_CARD_MIN_FILES),
+        feasibility_required=bool(vcfg.get("feasibility_required", False)),
+    )
+    new_errs = [e for e in scope_errs if e not in res["errors"]]
+    if new_errs:
+        res["errors"] = list(res["errors"]) + new_errs
+        res["passed"] = False
+    return res
+
+
+def _on_stop(call: _HookCall) -> HookResult:
+    loop_active = call.norm["loop_active"]
+    if not loop_active:
+        _refresh_handoff(call)
+
+    cfg = _load_runtime_config(call.data_dir)
+    res = _verify_for_stop(call, cfg)
+    if res["warnings"]:
+        print("[principal verify warnings] " + "; ".join(res["warnings"]), file=sys.stderr)
+
+    if not res["passed"] and not loop_active:
+        max_blocks = _int_setting(cfg.get("verify") or {}, "max_consecutive_blocks", _DEFAULT_MAX_BLOCKS, minimum=1)
+        if _consecutive_blocks(call.data_dir, call.project, blocked=True) > max_blocks:
+            _consecutive_blocks(call.data_dir, call.project, blocked=False)
+            print(
+                f"[principal verify] still failing after {max_blocks} blocks; allowing stop. "
+                "Unresolved: " + "; ".join(res["errors"]),
+                file=sys.stderr,
+            )
+            return 0, {"decision": "allow"} if call.agent == "antigravity" else None
+        reason = "Principal verify blocked completion:\n" + "\n".join(res["errors"])
+        if call.agent == "antigravity":
+            return 0, {"decision": "continue", "reason": reason}
+        print(reason, file=sys.stderr)
+        return 2, None
+
+    if res["passed"]:
+        _consecutive_blocks(call.data_dir, call.project, blocked=False)
+    return 0, {"decision": "allow"} if call.agent == "antigravity" else None
+
+
+_EVENT_HANDLERS = {
+    "session_start": _on_session_start,
+    "pre_compact": _on_pre_compact,
+    "post_tool": _on_post_tool,
+    "stop": _on_stop,
+}
+
+
 def handle_hook_event(
     agent: str,
     event: str,
@@ -243,145 +411,21 @@ def handle_hook_event(
     data_dir: Path,
     project_dir: Path | None = None,
     with_rules: bool = False,
-) -> tuple[int, dict[str, Any] | str | None]:
+) -> HookResult:
     """Process one normalized hook event; return `(exit_code, output_payload)`."""
     norm = normalize_hook_payload(agent, event, payload)
-    resolved_project = Path(norm["cwd"]) if norm["cwd"] else (project_dir or Path.cwd())
-    slug = resolved_project.name
-
-    store = MemoryStore(data_dir / "memory.db")
-    core = CoreMemoryManager(data_dir)
-
-    if event == "session_start":
-        if str(payload.get("source") or "startup") not in ("compact", "resume"):
-            _reset_session_edits(data_dir, resolved_project)  # new session, new scope
-        core_text = core.show_core(slug)
-        handoff_path = resolved_project / ".principal" / "plan" / "handoff.md"
-        try:
-            handoff_text = handoff_path.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            handoff_text = ""  # missing, unreadable, or a directory: never crash session start
-        if handoff_text:
-            handoff_text = "\n".join(handoff_text.splitlines()[:40])
-        msg_parts = ["[Principal Engineer] Session context loaded."]
-        if with_rules:
-            rules_path = _PACKAGE_ROOT / "features" / "core-bootstrap" / "AGENTS.snippet.md"
-            msg_parts.append(rules_path.read_text(encoding="utf-8").strip())
-        if core_text and core_text != "(Core memory is empty.)":
-            msg_parts.append(core_text)
-        if handoff_text:
-            msg_parts.append(handoff_text)
-        combined = "\n\n".join(msg_parts)
-
-        if agent == "antigravity":
-            return 0, {
-                "injectSteps": [
-                    {"systemMessage": {"systemMessage": combined}}
-                ]
-            }
-        if agent == "codex":
-            # Codex rejects plain-text SessionStart stdout ("invalid session start JSON output").
-            return 0, {
-                "hookSpecificOutput": {
-                    "hookEventName": "SessionStart",
-                    "additionalContext": combined,
-                }
-            }
-        return 0, combined
-
-    if event == "pre_compact":
-        if (resolved_project / ".principal" / "plan").exists():
-            build_handoff(resolved_project, store=store, project_slug=slug)
-        store.add(
-            title=f"Pre-compact snapshot ({agent})",
-            body=f"Auto-captured handoff refresh before context compaction in {slug}.",
-            category="auto_capture",
-            project=slug,
-            tags="pre_compact",
-        )
-        return 0, {} if agent == "antigravity" else None
-
-    if event == "post_tool":
-        _record_command(data_dir, resolved_project, norm)
-        _record_edits(data_dir, resolved_project, norm)
-        err = norm["error"].strip()
-        if err:
-            cmd_hint = str(
-                norm["tool_args"].get("CommandLine")
-                or norm["tool_args"].get("command")
-                or norm["tool_name"]
-                or "tool"
-            )
-            safe_title = f"Failed tool: {norm['tool_name'] or 'command'}"
-            safe_body = f"cmd={cmd_hint[:80]} | err={err[:140]}"
-            if not detect_secret(safe_body):
-                store.add(
-                    title=safe_title,
-                    body=safe_body,
-                    category="auto_capture",
-                    project=slug,
-                    tags="error",
-                )
-        return 0, {} if agent == "antigravity" else None
-
-    if event == "stop":
-        if not norm["loop_active"] and (resolved_project / ".principal" / "plan").exists():
-            build_handoff(resolved_project, store=store, project_slug=slug)
-
-        cfg = _load_runtime_config(data_dir)
-        patterns_block = bool((cfg.get("verify") or {}).get("patterns_block_stop", False))
-        res = run_verify(
-            _PACKAGE_ROOT,
-            resolved_project,
-            data_dir=data_dir,
-            checks=("budgets", "evidence", "patterns"),
-            config=cfg or None,
-            patterns_warn_only=not patterns_block,
-        )
-        vcfg = cfg.get("verify") or {}
-        min_files = vcfg.get("card_required_min_files", DEFAULT_CARD_MIN_FILES)
-        if not isinstance(min_files, int) or isinstance(min_files, bool):
-            min_files = DEFAULT_CARD_MIN_FILES
-        scope_errs = check_session_scope(
-            resolved_project, _session_edits(data_dir, resolved_project), min_files=min_files,
-            feasibility_required=bool(vcfg.get("feasibility_required", False)),
-        )
-        new_errs = [e for e in scope_errs if e not in res["errors"]]
-        if new_errs:
-            res["errors"] = list(res["errors"]) + new_errs
-            res["passed"] = False
-
-        if res["warnings"]:
-            print(
-                "[principal verify warnings] " + "; ".join(res["warnings"]),
-                file=sys.stderr,
-            )
-
-        if not res["passed"] and not norm["loop_active"]:
-            max_blocks = (cfg.get("verify") or {}).get("max_consecutive_blocks", _DEFAULT_MAX_BLOCKS)
-            if not isinstance(max_blocks, int) or isinstance(max_blocks, bool) or max_blocks < 1:
-                max_blocks = _DEFAULT_MAX_BLOCKS
-            if _consecutive_blocks(data_dir, resolved_project, blocked=True) > max_blocks:
-                _consecutive_blocks(data_dir, resolved_project, blocked=False)
-                print(
-                    f"[principal verify] still failing after {max_blocks} blocks; allowing stop. "
-                    "Unresolved: " + "; ".join(res["errors"]),
-                    file=sys.stderr,
-                )
-                return 0, {"decision": "allow"} if agent == "antigravity" else None
-            reason ="Principal verify blocked completion:\n" + "\n".join(res["errors"])
-            if agent == "antigravity":
-                return 0, {"decision": "continue", "reason": reason}
-            print(reason, file=sys.stderr)
-            return 2, None
-
-        if res["passed"]:
-            _consecutive_blocks(data_dir, resolved_project, blocked=False)
-        if agent == "antigravity":
-            return 0, {"decision": "allow"}
-        return 0, None
-
-    return 0, {} if agent == "antigravity" else None
+    call = _HookCall(
+        agent=agent,
+        payload=payload,
+        norm=norm,
+        data_dir=data_dir,
+        project=Path(norm["cwd"]) if norm["cwd"] else (project_dir or Path.cwd()),
+        store=MemoryStore(data_dir / "memory.db"),
+        core=CoreMemoryManager(data_dir),
+        with_rules=with_rules,
+    )
+    handler = _EVENT_HANDLERS.get(event)
+    return handler(call) if handler else call.quiet_result()
 
 
 _LOG_MAX_BYTES = 32_000
