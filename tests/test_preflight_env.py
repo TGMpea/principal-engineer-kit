@@ -109,7 +109,11 @@ class TestPreflightEnvironment(unittest.TestCase):
         except Exception:
             login_name = ""
 
-        candidates = {n for n in (home_name, login_name) if len(n) >= 4}
+        # CI accounts ("runner", "runneradmin") are ordinary words that appear in repo text.
+        generic = {"runner", "runneradmin", "root", "admin", "user", "ubuntu", "default"}
+        candidates = {
+            n for n in (home_name, login_name) if len(n) >= 4 and n.lower() not in generic
+        }
         ignored_roots = {".git", ".principal", "__pycache__", ".venv", "venv"}
 
         for path in REPO_ROOT.rglob("*"):
