@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-06
+
+### Added
+- `verify` checks done-card evidence: cited paths must exist and cited commands must appear in the commands recorded by the `post_tool` hook (warn-only unless `verify.evidence_claims_block`).
+- `verify` rejects placeholder values (TBD, n/a, none) in `feasibility.md` goal, riskiest assumption and stop condition.
+- Research notes saved with `mem_add(category="research")` must carry source URLs (two domains unless marked `unverified`).
+- Stop blocks a session that edited 3 or more files without a task card (`verify.card_required_min_files`, D013).
+- Consecutive Stop blocks are capped (`verify.max_consecutive_blocks`, default 3, D012) so agents that never send `stop_hook_active` cannot loop forever.
+- `principal install`/`status`/`doctor` warn when Codex hooks need to be trusted again.
+- Agent-compliance eval harness in `tests/evals/` (9 scenarios, `run`, `prepare`, `score`).
+
+### Fixed
+- Claude Code hook commands are quoted for bash on Windows (they failed with exit 127 before).
+- `mem_add` defaults to the current project instead of `_global` (D014).
+- Antigravity project-scope install pins the workspace for the memory server (`--project-dir`, D015); Antigravity starts MCP servers outside the workspace.
+- Task cards with plain `Status: done` / `Evidence:` lines are no longer skipped.
+
 ### Added
 - Codex adapter writes `hooks.json` (`Stop` + `SessionStart`); label stays Advisory until a live block is seen.
 - `principal status` warns when an installed agent CLI differs from the tested major.minor; `status --prune` drops manifest entries for vanished files.
