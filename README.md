@@ -4,14 +4,14 @@
 
 **Status:** `v0.1.2`. Windows, macOS and Linux. Python 3.10+, standard library only.
 
-## Why This Exists
+## Why this exists
 
 - **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store (`~/.principal/memory.db`) shared across all installed agents, with only a tiny core loaded at startup.
 - **Keep context cheap:** Plans split into small task cards plus one overwritten handoff note; hooks and scripts handle saving, repo mapping, and log trimming at near-zero LLM token cost.
-- **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks.
+- **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks. It checks that the evidence a task card cites exists (files, and commands the agent actually ran), that `feasibility.md` holds real values, and that a session editing three or more files has a task card.
 - **Local-first & offline:** Memory, planning, repo mapping, verification, and the desktop control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
 
-## Supported Agents (v1)
+## Supported agents
 
 | Agent | Rules & Skills | Persistent Memory & Research (MCP) | Lifecycle Enforcement | Notes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -78,7 +78,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 
 ## Configuration
 
-`~/.principal/config.json` (or `--config`), starting from the packaged `config.example.json`: per-agent `enabled` and `features`, `feasibility_strictness` (`occasionally|usually|always`), `budgets`, `research`, and `verify` (`patterns_block_stop`, `feasibility_required`). Suppress a pattern finding on one line with `# principal-ignore`.
+`~/.principal/config.json` (or `--config`), starting from the packaged `config.example.json`: per-agent `enabled` and `features`, `feasibility_strictness` (`occasionally|usually|always`), `budgets`, `research`, and `verify` (`patterns_block_stop`, `feasibility_required`, `evidence_claims_block`, `card_required_min_files`, `max_consecutive_blocks`). Suppress a pattern finding on one line with `# principal-ignore`.
 
 ## Safety
 
@@ -91,12 +91,15 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 ## Limits
 
 - Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
-- Codex hooks stay inactive until you trust them once (`/hooks` in the TUI); the trust hash changes if the hook command changes (e.g. after `principal update`). The git pre-commit hook is the agent-independent backstop.
-- Antigravity Stop fires live, but a real block has not been observed; the Claude Code hook is not verified live.
+- Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). Codex and Antigravity have no measured rate yet.
+- Stop blocking was seen live on Claude Code, Codex and Antigravity. Codex hooks stay inactive until you trust them once (`/hooks` in the TUI), and the trust hash changes when the hook command changes (for example after `principal update`). Antigravity does not send a "stop hook active" flag, so blocking is capped (`verify.max_consecutive_blocks`, default 3) to avoid a loop. The git pre-commit hook is the agent-independent backstop.
+- The Claude Code plugin install is validated with `claude plugin validate` only.
+- Antigravity keeps one MCP process per plugin name across workspaces until the app is fully closed, so quit it between projects when testing.
 - `principal verify` checks structure and diffs, not whether code is correct.
-- CI on macOS/Linux and the pipx path are untested by the author so far; Python is still required.
+- Web research is off by default. The DuckDuckGo provider can return nothing when it blocks automated requests (the tool then says so); Brave, Tavily or Exa with an API key is more reliable.
+- Python is still required, and the pipx install path has not been tested on a clean machine.
 
-## Token Budget Targets
+## Token budget targets
 
 | Artifact | Target Budget |
 | :--- | :--- |
@@ -106,12 +109,12 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 | Handoff note (`handoff.md`) | <= 30 lines (overwritten, never appended) |
 | One memory search lookup | <= 400 tokens (max 5 short snippets) |
 
-## Documentation & Guides
+## Documentation
 
-- [Adding a New Agent Adapter](docs/adding-an-adapter.md)
+- [Adding an agent adapter](docs/adding-an-adapter.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [Architecture Decisions Log](docs/decisions.md)
-- [Optional Config Examples](examples/README.md)
+- [Architecture decisions](docs/decisions.md)
+- [Config examples](examples/README.md)
 - [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## License
