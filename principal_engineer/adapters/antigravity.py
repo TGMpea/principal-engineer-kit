@@ -151,7 +151,11 @@ class AntigravityAdapter(BaseAdapter):
         if "memory" in enabled_features:
             mcp_servers["principal-memory"] = {
                 "command": python_exe,
-                "args": mcp_args(MEMORY_MCP_MODULE, data_dir),
+                "args": [
+                    *mcp_args(MEMORY_MCP_MODULE, data_dir),
+                    # Antigravity starts MCP servers outside the workspace, so cwd is not the project.
+                    *(["--project-dir", str(project_dir)] if scope == "project" else []),
+                ],
             }
         if "research" in enabled_features:
             mcp_servers["principal-research"] = {

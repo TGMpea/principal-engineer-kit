@@ -57,3 +57,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 ## D014 — mem_add Defaults to the Current Project
 **Decision:** The memory MCP server resolves an omitted `project` to its working-directory name (the same slug the hooks use) instead of `_global`, and the tool schema no longer advertises `_global` as the default. Agents can still pass `_global` explicitly for cross-project facts.
 **Reason:** Claude Code evals (2026-12-06, 18 of 20 valid runs passed) failed twice because the agent saved a project-specific fact under `_global`, quoting the schema default. Codex did the same earlier; moving the default into code fixes it for every agent.
+
+## D015 — Antigravity Pins the Workspace for the Memory Server
+**Decision:** The project-scope Antigravity install adds `--project-dir <workspace>` to the `principal-memory` MCP args; the server names its default project after that folder instead of its own cwd. Global scope is unchanged (no fixed workspace).
+**Reason:** Antigravity eval run 1 (2026-12-06) saved both facts through `mem_add`, but under project `principal-engineer`: Antigravity starts MCP servers in a cwd that is not the open workspace, so D014's cwd default pointed at the wrong project. Claude Code and Codex start the server in the workspace and need no change.

@@ -202,9 +202,10 @@ class MemoryMCPServer:
             }
 
 
-def serve_stdio(data_dir: Path) -> int:
+def serve_stdio(data_dir: Path, project_dir: Path | None = None) -> int:
     """Run blocking newline-delimited JSON-RPC loop over stdin/stdout."""
-    server = MemoryMCPServer(data_dir)
+    default_project = project_dir.name if project_dir is not None else None
+    server = MemoryMCPServer(data_dir, default_project=default_project)
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:
@@ -235,8 +236,13 @@ def main(argv: list[str] | None = None) -> int:
         default=str(Path.home() / ".principal"),
         help="Directory holding memory.db and core memory files.",
     )
+    parser.add_argument(
+        "--project-dir",
+        default=None,
+        help="Workspace folder whose name is the default project (for hosts that start the server in another cwd).",
+    )
     args = parser.parse_args(argv)
-    return serve_stdio(Path(args.data_dir))
+    return serve_stdio(Path(args.data_dir), Path(args.project_dir) if args.project_dir else None)
 
 
 if __name__ == "__main__":
