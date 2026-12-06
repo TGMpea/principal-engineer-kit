@@ -1,6 +1,7 @@
 {
   "name": "principal-engineer",
   "owner": { "name": "ThFallen" },
+  "description": "Shared memory, plan persistence, feasibility gate and a verify check for coding agents.",
   "plugins": [
     {
       "name": "principal-engineer",
