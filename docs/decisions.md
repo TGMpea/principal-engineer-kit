@@ -45,3 +45,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 ## D011 — Codex Stop Hook, Blocking Feasibility Default
 **Decision:** Codex adapter registers `Stop`/`SessionStart` in `hooks.json` (Codex `hooks` feature is stable). `verify.feasibility_required` now defaults to `true`. Codex stays labeled `Advisory` until a real block is observed live.
 **Reason:** Closes the biggest enforcement gap without overclaiming; a warn-only gate was the main reason the feasibility area was capped at 50.
+
+## D012 — Consecutive Stop-Block Limit
+**Decision:** `hook_runner` counts consecutive Stop blocks per project (`<data_dir>/stop_blocks.json`, reset on pass or after 10 idle minutes). After `verify.max_consecutive_blocks` (default 3) it allows the stop and prints the unresolved errors to stderr.
+**Reason:** Live Antigravity test (2026-12-06) blocked correctly but looped forever: Antigravity sends no `stop_hook_active`, and the agent would not edit a card it considered out of scope. Enforcement must not become a hang.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,49 @@ def _load_runtime_config(data_dir: Path) -> dict[str, Any]:
         return parsed if isinstance(parsed, dict) else {}
     except Exception:
         return {}
+
+
+_BLOCK_STATE = "stop_blocks.json"
+_BLOCK_STALE_SECONDS = 600
+_DEFAULT_MAX_BLOCKS = 3
+
+
+def _consecutive_blocks(data_dir: Path, project: Path, *, blocked: bool, now: float | None = None) -> int:
+    """Record one Stop outcome; return the consecutive block count (0 after a pass).
+
+    Some agents (Antigravity) never send a loop flag, so an agent that refuses to fix the
+    problem would be blocked forever. Entries idle for 10 minutes start over.
+    """
+    now = time.time() if now is None else now
+    path = data_dir / _BLOCK_STATE
+    try:
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, ValueError):
+        state = {}
+    try:
+        key = str(project.resolve())
+    except OSError:
+        key = str(project)
+    entry = state.get(key) if isinstance(state.get(key), dict) else {}
+    try:
+        fresh = now - float(entry.get("ts", 0)) < _BLOCK_STALE_SECONDS
+        count = int(entry.get("count", 0)) if fresh else 0
+    except (TypeError, ValueError):
+        count = 0
+    if blocked:
+        count += 1
+        state[key] = {"count": count, "ts": now}
+    else:
+        count = 0
+        state.pop(key, None)
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass  # principal-ignore: best effort; never break a hook over the counter
+    return count
 
 
 def handle_hook_event(
@@ -181,12 +225,25 @@ def handle_hook_event(
             )
 
         if not res["passed"] and not norm["loop_active"]:
-            reason = "Principal verify blocked completion:\n" + "\n".join(res["errors"])
+            max_blocks = (cfg.get("verify") or {}).get("max_consecutive_blocks", _DEFAULT_MAX_BLOCKS)
+            if not isinstance(max_blocks, int) or isinstance(max_blocks, bool) or max_blocks < 1:
+                max_blocks = _DEFAULT_MAX_BLOCKS
+            if _consecutive_blocks(data_dir, resolved_project, blocked=True) > max_blocks:
+                _consecutive_blocks(data_dir, resolved_project, blocked=False)
+                print(
+                    f"[principal verify] still failing after {max_blocks} blocks; allowing stop. "
+                    "Unresolved: " + "; ".join(res["errors"]),
+                    file=sys.stderr,
+                )
+                return 0, {"decision": "allow"} if agent == "antigravity" else None
+            reason ="Principal verify blocked completion:\n" + "\n".join(res["errors"])
             if agent == "antigravity":
                 return 0, {"decision": "continue", "reason": reason}
             print(reason, file=sys.stderr)
             return 2, None
 
+        if res["passed"]:
+            _consecutive_blocks(data_dir, resolved_project, blocked=False)
         if agent == "antigravity":
             return 0, {"decision": "allow"}
         return 0, None

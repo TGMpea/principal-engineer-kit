@@ -175,6 +175,59 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestConsecutiveBlockLimit(unittest.TestCase):
+    """Agents that never send a loop flag (Antigravity) must not be blocked forever."""
+
+    def _project(self, tmp: str) -> tuple[Path, Path]:
+        data_dir = Path(tmp) / "data"
+        proj_dir = Path(tmp) / "demo-proj"
+        cards = proj_dir / ".principal" / "plan" / "cards"
+        cards.mkdir(parents=True)
+        (cards / "001.md").write_text(
+            "# Card\n- **Status:** done\n\n## Evidence\nTBD\n", encoding="utf-8"
+        )
+        return data_dir, proj_dir
+
+    def _stop(self, data_dir: Path, proj_dir: Path):
+        return handle_hook_event("antigravity", "stop", {"cwd": str(proj_dir)}, data_dir)
+
+    def test_allows_after_max_consecutive_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj_dir = self._project(tmp)
+            for _ in range(3):
+                _, out = self._stop(data_dir, proj_dir)
+                self.assertEqual(out["decision"], "continue")
+            _, out = self._stop(data_dir, proj_dir)
+            self.assertEqual(out, {"decision": "allow"})
+            # counter reset: blocks again afterwards
+            _, out = self._stop(data_dir, proj_dir)
+            self.assertEqual(out["decision"], "continue")
+
+    def test_passing_stop_resets_counter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj_dir = self._project(tmp)
+            card = proj_dir / ".principal" / "plan" / "cards" / "001.md"
+            for _ in range(2):
+                self._stop(data_dir, proj_dir)
+            card.write_text("# Card\n- **Status:** done\n\n## Evidence\n`ok` ran 3 tests\n", encoding="utf-8")
+            self.assertEqual(self._stop(data_dir, proj_dir)[1], {"decision": "allow"})
+            card.write_text("# Card\n- **Status:** done\n\n## Evidence\nTBD\n", encoding="utf-8")
+            for _ in range(3):
+                self.assertEqual(self._stop(data_dir, proj_dir)[1]["decision"], "continue")
+
+    def test_limit_is_configurable_and_codex_exits_zero_when_released(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj_dir = self._project(tmp)
+            data_dir.mkdir()
+            (data_dir / "config.json").write_text(
+                '{"verify": {"max_consecutive_blocks": 1}}', encoding="utf-8"
+            )
+            code, _ = handle_hook_event("codex", "stop", {"cwd": str(proj_dir)}, data_dir)
+            self.assertEqual(code, 2)
+            code, out = handle_hook_event("codex", "stop", {"cwd": str(proj_dir)}, data_dir)
+            self.assertEqual((code, out), (0, None))
+
+
 class TestHookLog(unittest.TestCase):
     def test_main_appends_to_hooks_log(self) -> None:
         import tempfile

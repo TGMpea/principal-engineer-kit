@@ -28,7 +28,7 @@ class AntigravityAdapter(BaseAdapter):
     """Adapter for Google Antigravity (IDE / App / CLI)."""
 
     name = "antigravity"
-    tested_version = "Antigravity 2.x (live-verified: plugin discovery, SessionStart/Stop hooks, MCP memory)"
+    tested_version = "Antigravity 2.x (live-verified: plugin discovery, SessionStart/Stop hooks incl. real Stop block + release, MCP memory)"
     doc_verified_date = "2026-12-06"
     enforcement_mode = "Hook-enforced"
 

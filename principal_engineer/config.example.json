@@ -48,6 +48,7 @@
   },
   "verify": {
     "patterns_block_stop": false,
-    "feasibility_required": true
+    "feasibility_required": true,
+    "max_consecutive_blocks": 3
   }
 }
