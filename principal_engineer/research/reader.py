@@ -122,6 +122,11 @@ def html_to_clean_markdown(
             hits = sum(1 for t in terms if t in low)
             scored.append((hits, -idx, para))
         scored.sort(reverse=True)
+        if scored and scored[0][0] == 0:
+            # Nothing matched: a lone first paragraph (often just "Navigation") would look like
+            # "the page says nothing". Return the page start and say that nothing matched.
+            note = f"... (no passage matched '{focus_query.strip()}'; showing the start of the page)"
+            return title, compact[: max(0, max_chars - len(note) - 2)].rstrip() + "\n" + note
         selected: list[str] = []
         total = 0
         for hits, _neg_i, para in scored:

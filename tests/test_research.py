@@ -11,6 +11,7 @@ from pathlib import Path
 
 from principal_engineer.research.mcp_server import ResearchMCPServer
 from principal_engineer.research.providers import parse_duckduckgo_html, search_provider
+from principal_engineer.research import reader
 from principal_engineer.research.reader import fetch_clean_page, validate_public_url
 from principal_engineer.tools.installer import Installer
 
@@ -44,6 +45,14 @@ class TestResearchModule(unittest.TestCase):
         self.assertNotIn("Menu Item", res["markdown"])
         self.assertNotIn("abcdef", res["markdown"])
         self.assertGreaterEqual(res["reduction_pct"], 80.0)
+
+    def test_unmatched_focus_query_returns_page_start_not_a_stub(self) -> None:
+        body = "".join(f"<p>Paragraph number {i} about unrelated gardening topics and soil.</p>" for i in range(200))
+        html = f"<html><body><h3>Navigation</h3>{body}</body></html>"
+        _title, md = reader.html_to_clean_markdown(html, focus_query="quantum", max_chars=800)
+        self.assertGreater(len(md), 400)
+        self.assertIn("no passage matched 'quantum'", md)
+        self.assertIn("Paragraph number 0", md)
 
     def test_ssrf_url_validation_blocks_local_and_private_targets(self) -> None:
         self.assertEqual(
