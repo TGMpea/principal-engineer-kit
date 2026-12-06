@@ -10,7 +10,7 @@ import urllib.request
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 
 _WS_RE = re.compile(r"\s+")
 _SNIPPET_CAP = 200

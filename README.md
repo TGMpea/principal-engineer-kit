@@ -55,7 +55,7 @@ principal uninstall           # revert everything
 /plugin install principal-engineer@principal-engineer
 ```
 
-Needs `python` (or `python3`) on PATH. Not live-verified yet (only `claude plugin validate`). Do not combine with `principal install` for Claude Code, or hooks run twice. After editing `features/`, run `python -m principal_engineer.tools.plugin_sync` to refresh `skills/`.
+Needs `python` (or `python3`) on PATH. Checked live on Claude Code: rules load at session start, the memory tools register, and the hooks fire and block. Do not combine with `principal install` for Claude Code, or hooks run twice. After editing `features/`, run `python -m principal_engineer.tools.plugin_sync` to refresh `skills/`.
 
 ## Commands
 
@@ -94,11 +94,28 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 - Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
 - Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). Codex has no measured rate. Antigravity had a small hand-run pilot on the memory scenario only (3 valid runs, correct project each time, one of them without the MCP tool connecting), which is too few runs to call a rate.
 - Stop blocking was seen live on Claude Code, Codex and Antigravity. Codex hooks stay inactive until you trust them once (`/hooks` in the TUI), and the trust hash changes when the hook command changes (for example after `principal update`). Antigravity does not send a "stop hook active" flag, so blocking is capped (`verify.max_consecutive_blocks`, default 3) to avoid a loop. The git pre-commit hook is the agent-independent backstop.
-- The Claude Code plugin install is validated with `claude plugin validate` only.
+- Shell commands are not counted as file edits: the "three edited files need a task card" rule only sees edits made through the agent's file tools.
 - Antigravity keeps one MCP process per plugin name across workspaces until the app is fully closed, so quit it between projects when testing.
 - `principal verify` checks structure and diffs, not whether code is correct.
 - Web research is off by default. The DuckDuckGo provider can return nothing when it blocks automated requests (the tool then says so); Brave, Tavily or Exa with an API key is more reliable.
-- Python is still required, and the pipx install path has not been tested on a clean machine.
+- Python is still required. Both install paths (pipx and the private venv) were run on Windows only, not on a clean machine or on macOS and Linux by hand (CI covers all three systems).
+
+## How it works
+
+Everything lives in the `principal_engineer/` package. Adapters only plan, the installer applies, so `--dry-run` costs nothing.
+
+| Part | Where | What it does |
+| :--- | :--- | :--- |
+| Adapters | `adapters/` | One class per agent. Returns a plan (files to write, commands to run). No I/O. |
+| Installer | `tools/installer.py` | Applies plans, keeps backups and a manifest, detects drift, reverts on uninstall. |
+| Hooks | `tools/hook_runner.py` | Single entry for `SessionStart`, `PreCompact`, `PostToolUse`, `Stop`. One small handler per event. |
+| Verify | `tools/verify.py` | The `budgets`, `evidence`, `patterns` and `integrity` checks behind `Stop` blocking. |
+| Memory | `memory/` | SQLite + FTS5 store and a stdio MCP server, scoped per project. |
+| Research | `research/` | Optional MCP server: providers, cache, safe HTML to Markdown reader. |
+| Panel | `panel/` | Local web control panel; all logic is in `controller.py` and tested without a UI. |
+| Shipped text | `features/` | The rules and skills agents read. `skills/` at the repo root is generated from it. |
+
+Run the tests with `python -m unittest discover -s tests`. Agent compliance evals live in `tests/evals/` and spend real agent tokens, so they are run by hand.
 
 ## Token budget targets
 
