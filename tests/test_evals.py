@@ -144,6 +144,26 @@ class TestEvalHarness(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_cli_prepare_installs_and_score_uses_custom_name(self) -> None:
+        from principal_engineer.memory.store import MemoryStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = [sys.executable, str(EVAL_DIR / "run_evals.py")]
+            prep = subprocess.run(
+                cli + ["prepare", "memory-project-scope", "--dir", tmp, "--name", "fresh-aq7"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(prep.returncode, 0, prep.stdout + prep.stderr)
+            ws = Path(tmp) / "fresh-aq7"
+            self.assertTrue((ws / "AGENTS.md").exists(), "prepare should run the project-scope install")
+            store = MemoryStore(Path(tmp) / "data" / "memory.db")
+            store.add(project="fresh-aq7", category="decision", title="Indentation", body="Use tabs, never spaces.")
+            done = subprocess.run(
+                cli + ["score", "memory-project-scope", "--dir", tmp, "--name", "fresh-aq7"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

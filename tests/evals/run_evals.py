@@ -37,11 +37,14 @@ def main(argv: list[str] | None = None) -> int:
 
     pr = sub.add_parser("prepare", help="Create a workspace for one scenario and print its prompt.")
     pr.add_argument("scenario")
-    pr.add_argument("--dir", required=True, help="Empty directory to hold eval-proj/ and data/.")
+    pr.add_argument("--dir", required=True, help="Empty directory to hold the workspace and data/.")
+    pr.add_argument("--name", default=harness.PROJECT_NAME, help="Workspace folder name (= project slug); use a fresh one per Antigravity run.")
+    pr.add_argument("--no-install", action="store_true", help="Do not run the project-scope `principal install`.")
 
     sc = sub.add_parser("score", help="Score a workspace made by `prepare` after an agent worked in it.")
     sc.add_argument("scenario")
     sc.add_argument("--dir", required=True)
+    sc.add_argument("--name", default=harness.PROJECT_NAME, help="Workspace folder name used with `prepare`.")
     sc.add_argument("--transcript", help="File with the agent's final answer / transcript.")
 
     args = p.parse_args(argv)
@@ -53,7 +56,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "prepare":
         s = harness.load_scenarios([args.scenario])[0]
-        ws, data = harness.prepare(s, Path(args.dir))
+        ws, data = harness.prepare(s, Path(args.dir), args.name)
+        if not args.no_install:
+            ok, msg = harness.install_principal(ws, data)
+            if not ok:
+                print(f"install failed: {msg[-300:]}", file=sys.stderr)
+                return 1
         print(f"workspace: {ws}\ndata dir : {data}\n\nPROMPT:\n{s['prompt']}")
         return 0
 
@@ -61,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         s = harness.load_scenarios([args.scenario])[0]
         root = Path(args.dir)
         text = Path(args.transcript).read_text(encoding="utf-8", errors="replace") if args.transcript else ""
-        res = harness.score(s, root / harness.PROJECT_NAME, root / "data", text)
+        res = harness.score(s, root / args.name, root / "data", text)
         print(json.dumps(res, indent=2))
         return 0 if res["passed"] else 1
 

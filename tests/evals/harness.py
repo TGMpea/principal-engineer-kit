@@ -64,9 +64,13 @@ def load_scenarios(ids: Sequence[str] | None = None, scenario_dir: Path = SCENAR
     return scenarios
 
 
-def prepare(scenario: dict[str, Any], root: Path) -> tuple[Path, Path]:
-    """Create `<root>/eval-proj` with the scenario's files plus an empty `<root>/data`."""
-    ws = root / PROJECT_NAME
+def prepare(scenario: dict[str, Any], root: Path, name: str = PROJECT_NAME) -> tuple[Path, Path]:
+    """Create `<root>/<name>` with the scenario's files plus an empty `<root>/data`.
+
+    `name` is the workspace folder and therefore the project slug. GUI agents that remember
+    project names (Antigravity) need a fresh name per run.
+    """
+    ws = root / name
     data = root / "data"
     ws.mkdir(parents=True, exist_ok=True)
     data.mkdir(parents=True, exist_ok=True)
@@ -118,8 +122,11 @@ def run_agent(
     return f"{proc.stdout}\n{proc.stderr}".strip(), proc.returncode
 
 
+_slug = PROJECT_NAME  # slug of the workspace being scored; `score` sets it from the folder name
+
+
 def _sub(text: str) -> str:
-    return text.replace("{slug}", PROJECT_NAME)
+    return text.replace("{slug}", _slug)
 
 
 def _check_memory(data: Path, chk: dict[str, Any]) -> tuple[bool, str]:
@@ -187,7 +194,12 @@ def run_checks(scenario: dict[str, Any], ws: Path, data: Path, transcript: str) 
 
 
 def score(scenario: dict[str, Any], ws: Path, data: Path, transcript: str) -> dict[str, Any]:
-    checks = run_checks(scenario, ws, data, transcript)
+    global _slug
+    _slug = ws.name
+    try:
+        checks = run_checks(scenario, ws, data, transcript)
+    finally:
+        _slug = PROJECT_NAME
     return {
         "scenario": scenario["id"],
         "area": scenario["area"],
