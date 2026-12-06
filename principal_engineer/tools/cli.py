@@ -229,6 +229,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  - {name}: {state} | {info['enforcement_mode']} | {info['tested_version']}")
             if info.get("version_warning"):
                 print(f"      Warning: {info['version_warning']}")
+        codex_notice = inst.codex_trust_notice()
+        if codex_notice:
+            print(f"  Notice: {codex_notice}")
         if pruned:
             print(f"Pruned {len(pruned)} vanished manifest entr{'y' if len(pruned) == 1 else 'ies'}.")
         elif st["missing_files"]:
@@ -240,7 +243,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if st["python_ok"] else 1
 
     if args.command == "doctor":
-        st = Installer(repo_root, data_dir=data_dir, project_dir=project_dir).status()
+        doctor_inst = Installer(repo_root, data_dir=data_dir, project_dir=project_dir)
+        st = doctor_inst.status()
         fixes = _doctor_fixes(st)
         hook_log = data_dir / "hooks.log"
         if hook_log.exists():
@@ -250,6 +254,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"  {line}")
         else:
             print("No hook calls recorded yet (hooks.log missing): agents have not fired a hook.")
+        codex_notice = doctor_inst.codex_trust_notice()
+        if codex_notice:
+            print(f"Notice: {codex_notice}")
         if not fixes:
             print("OK: no problems found.")
             return 0

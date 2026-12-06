@@ -50,6 +50,41 @@ class TestCodexHooks(unittest.TestCase):
             self.assertEqual(after, user)
 
 
+class TestCodexTrustWarning(unittest.TestCase):
+    def _setup(self, base: Path) -> tuple[Installer, Path, Path]:
+        home, proj, data = base / "home", base / "proj", base / "data"
+        (home / ".codex").mkdir(parents=True)
+        proj.mkdir()
+        return Installer(REPO, data_dir=data, home_dir=home, project_dir=proj, env={}), data, proj
+
+    def test_install_notes_trust_only_when_hooks_change(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inst, _, _ = self._setup(Path(tmp))
+            first = inst.install(config=_codex_only("project"), scope="project")
+            self.assertTrue(any("/hooks" in n for n in first["notes"]))
+            same = inst.install(config=_codex_only("project"), scope="project")
+            self.assertFalse(any("/hooks" in n for n in same["notes"]))
+            inst2 = Installer(REPO, data_dir=inst.data_dir, home_dir=inst.home_dir,
+                              project_dir=inst.project_dir, env={}, python_exe="/other/python")
+            moved = inst2.install(config=_codex_only("project"), scope="project")
+            self.assertTrue(any("/hooks" in n for n in moved["notes"]))
+
+    def test_trust_notice_follows_hooks_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inst, data, _ = self._setup(Path(tmp))
+            self.assertIsNone(inst.codex_trust_notice())  # codex not installed
+            inst.install(config=_codex_only("project"), scope="project")
+            self.assertIn("no agent=codex line", inst.codex_trust_notice())
+            manifest = inst.load_manifest()
+            manifest["agents"]["codex"]["hooks_changed_at"] = "2026-01-02T00:00:00+00:00"
+            inst.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            log = data / "hooks.log"
+            log.write_text("2026-01-01T00:00:00+00:00 agent=codex event=stop exit=0 cwd=x\n", encoding="utf-8")
+            self.assertIn("re-trust", inst.codex_trust_notice())
+            log.write_text("2026-01-03T00:00:00+00:00 agent=codex event=stop exit=0 cwd=x\n", encoding="utf-8")
+            self.assertIsNone(inst.codex_trust_notice())
+
+
 class TestStatusHelpers(unittest.TestCase):
     def test_version_warning(self) -> None:
         self.assertIsNone(version_warning("Claude Code 2.1.x", "2.1.9 (Claude Code)"))

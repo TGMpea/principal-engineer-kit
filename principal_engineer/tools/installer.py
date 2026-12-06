@@ -98,6 +98,20 @@ def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+CODEX_TRUST_NOTE = (
+    "Codex: principal hooks are new or changed. Open /hooks in Codex and trust them; until then Codex "
+    "skips them silently and Stop blocking is off (live-observed, Codex 0.174.0)."
+)
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def _merge_hook_arrays(existing_text: str, new_hooks: dict[str, Any]) -> str:
     """Merge Principal Engineer hook entries cleanly into Claude Code settings.json."""
     existing_text = existing_text.lstrip("﻿")
@@ -183,6 +197,34 @@ class Installer:
             if path.exists():
                 return json.loads(path.read_text(encoding="utf-8-sig"))
         raise FileNotFoundError("No configuration file or config.example.json found.")
+
+    def codex_trust_notice(self) -> str | None:
+        """Codex hooks can only be confirmed by a `agent=codex` line in hooks.log newer than the last change."""
+        entry = self.load_manifest().get("agents", {}).get("codex")
+        if not entry:
+            return None
+        last: datetime | None = None
+        try:
+            lines = (self.data_dir / "hooks.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            if " agent=codex " in line:
+                ts = _parse_iso(line.split(" ", 1)[0])
+                if ts and (last is None or ts > last):
+                    last = ts
+        changed = _parse_iso(entry.get("hooks_changed_at"))
+        if last is None:
+            return (
+                "Codex hooks are installed but hooks.log has no agent=codex line yet. Open /hooks in Codex "
+                "and trust the principal hooks; untrusted hooks are skipped silently."
+            )
+        if changed and last < changed:
+            return (
+                f"Codex hooks changed at {changed.isoformat(timespec='seconds')}, after the last Codex hook call "
+                f"({last.isoformat(timespec='seconds')}). Open /hooks in Codex and re-trust them."
+            )
+        return None
 
     def load_manifest(self) -> dict[str, Any]:
         """Load manifest tracking owned paths, hashes, and reference counts."""
@@ -282,6 +324,7 @@ class Installer:
         skipped_agents: list[str] = []
         installed_agents: list[str] = []
         notes: list[str] = []
+        codex_hooks_changed: str | None = None
 
         if not is_package_installed():
             notes.append(
@@ -354,6 +397,11 @@ class Installer:
                 key = str(op.path)
                 needs_write = (not existed) or (current_text != new_text)
 
+                if needs_write and agent_name == "codex" and op.path.name == "hooks.json":
+                    codex_hooks_changed = _utc_iso()
+                    if CODEX_TRUST_NOTE not in notes:
+                        notes.append(CODEX_TRUST_NOTE)
+
                 if needs_write:
                     changes.append(
                         {
@@ -392,12 +440,17 @@ class Installer:
 
             installed_agents.append(agent_name)
             if not dry_run:
+                previous = manifest["agents"].get(agent_name, {})
                 manifest["agents"][agent_name] = {
                     "scope": effective_scope,
                     "enforcement_mode": adapter.enforcement_mode,
                     "features": enabled_features,
                     "updated_at": _utc_iso(),
                 }
+                if agent_name == "codex":
+                    stamp = codex_hooks_changed or previous.get("hooks_changed_at")
+                    if stamp:
+                        manifest["agents"][agent_name]["hooks_changed_at"] = stamp
 
         if not dry_run:
             manifest["scope"] = effective_scope
