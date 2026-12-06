@@ -100,6 +100,8 @@ def run_agent(
         for key, val in subs.items():
             part = part.replace(key, val)
         args.append(part)
+    if args:
+        args[0] = shutil.which(args[0]) or args[0]  # Windows: `claude` is claude.cmd, not claude.exe
     try:
         proc = subprocess.run(
             args, cwd=ws, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
