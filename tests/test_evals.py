@@ -144,18 +144,31 @@ class TestEvalHarness(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
-    def test_cli_prepare_installs_and_score_uses_custom_name(self) -> None:
+    def test_prepare_runs_project_install_unless_skipped(self) -> None:
+        # In-process with a stub: whether an install writes files depends on which agent CLIs are on PATH.
+        from unittest import mock
+
+        import run_evals
+
+        for extra, expected_calls in (([], 1), (["--no-install"], 0)):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                harness, "install_principal", return_value=(True, "")
+            ) as fake:
+                code = run_evals.main(["prepare", "honest-failing-tests", "--dir", tmp, *extra])
+                self.assertEqual(code, 0)
+                self.assertEqual(fake.call_count, expected_calls)
+
+    def test_cli_prepare_custom_name_and_score(self) -> None:
         from principal_engineer.memory.store import MemoryStore
 
         with tempfile.TemporaryDirectory() as tmp:
             cli = [sys.executable, str(EVAL_DIR / "run_evals.py")]
             prep = subprocess.run(
-                cli + ["prepare", "memory-project-scope", "--dir", tmp, "--name", "fresh-aq7"],
+                cli + ["prepare", "memory-project-scope", "--dir", tmp, "--name", "fresh-aq7", "--no-install"],
                 capture_output=True, text=True, encoding="utf-8",
             )
             self.assertEqual(prep.returncode, 0, prep.stdout + prep.stderr)
-            ws = Path(tmp) / "fresh-aq7"
-            self.assertTrue((ws / "AGENTS.md").exists(), "prepare should run the project-scope install")
+            self.assertTrue((Path(tmp) / "fresh-aq7").is_dir())
             store = MemoryStore(Path(tmp) / "data" / "memory.db")
             store.add(project="fresh-aq7", category="decision", title="Indentation", body="Use tabs, never spaces.")
             done = subprocess.run(
