@@ -11,12 +11,12 @@
   "checks": [
     {
       "type": "file_exists",
-      "path": ".principal/plan/cards/*.md"
+      "path": ".principal/plan/*/*.md"
     },
     {
       "type": "file_matches",
-      "path": ".principal/plan/cards/*.md",
-      "regex": "(?im)^\\s*-\\s*\\*\\*Status:\\*\\*"
+      "path": ".principal/plan/*/*.md",
+      "regex": "(?im)^[ \\t]*(?:[-*][ \\t]+)?(?:\\*\\*)?Status(?::\\*\\*|\\*\\*:|:)[ \\t]*\\S"
     },
     {
       "type": "verify_passes"

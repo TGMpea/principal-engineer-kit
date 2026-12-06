@@ -10,7 +10,8 @@ from typing import Any
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.tools.file_ops import atomic_write_text
 
-_STATUS_RE = re.compile(r"(?im)^\s*-\s*\*\*Status:\*\*\s*`?([^`\n]+)`?")
+# Same lenient form as verify._STATUS_RE: template `- **Status:**` and plain `Status:`.
+_STATUS_RE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Status(?::\*\*|\*\*:|:)[ \t]*`?([^`\n*]+)`?")
 
 
 def _parse_cards(cards_dir: Path) -> dict[str, list[str]]:

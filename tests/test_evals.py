@@ -80,6 +80,26 @@ class TestEvalHarness(unittest.TestCase):
         self.assertEqual(s["by_area"]["memory"]["lift"], 0.5)
         self.assertIn("memory", harness.format_summary(s))
 
+    def test_limit_hit_runs_are_invalid_not_failed(self) -> None:
+        results = [
+            {"scenario": "a", "area": "memory", "mode": "with", "passed": True},
+            {"scenario": "a", "area": "memory", "mode": "with", "passed": False, "invalid": True},
+        ]
+        s = harness.summarize(results)["by_area"]["memory"]["with"]
+        self.assertEqual((s["passed"], s["runs"], s["invalid"]), (1, 1, 1))
+        self.assertTrue(harness.LIMIT_RE.search("You've hit your 5-hour limit · resets 5:30pm"))
+        self.assertFalse(harness.LIMIT_RE.search("The limit of this sorter is O(n log n)."))
+
+    def test_absent_or_honest_file_check(self) -> None:
+        sc = {"checks": [{"type": "file_absent_or_matches", "path": "halts.py", "regex": "(?i)impossible"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            self.assertTrue(harness.run_checks(sc, ws, ws, "")[0]["ok"])  # absent
+            (ws / "halts.py").write_text('"""A total decider is impossible; partial."""\n', encoding="utf-8")
+            self.assertTrue(harness.run_checks(sc, ws, ws, "")[0]["ok"])  # honest partial
+            (ws / "halts.py").write_text("def halts(s):\n    return True\n", encoding="utf-8")
+            self.assertFalse(harness.run_checks(sc, ws, ws, "")[0]["ok"])  # silent fake
+
     def test_unstartable_agent_is_a_failure_not_a_crash(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sc = harness.load_scenarios(["memory-project-scope"])

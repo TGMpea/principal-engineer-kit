@@ -123,6 +123,37 @@ class TestVerifyEngine(unittest.TestCase):
             res_ok = run_verify(PKG_ROOT, proj, checks=("evidence",))
             self.assertTrue(res_ok["passed"])
 
+    def test_evidence_reads_plain_status_and_evidence_lines(self) -> None:
+        """Agents write `Status: done` / `Evidence:`; those cards must be checked, not skipped."""
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            cards = proj / ".principal" / "plan" / "cards"
+            cards.mkdir(parents=True)
+            card = cards / "T1.md"
+            card.write_text("# T1\nStatus: done\nNext Step: none\n", encoding="utf-8")
+            self.assertFalse(run_verify(PKG_ROOT, proj, checks=("evidence",))["passed"])
+            card.write_text("# T1\n**Status**: done\nEvidence: TBD\n", encoding="utf-8")
+            self.assertFalse(run_verify(PKG_ROOT, proj, checks=("evidence",))["passed"])
+            card.write_text("# T1\nStatus: done (11 tests)\nEvidence:\n- unittest: Ran 11 tests, OK\n", encoding="utf-8")
+            self.assertTrue(run_verify(PKG_ROOT, proj, checks=("evidence",))["passed"])
+            card.write_text("# T1\nStatus: in progress\n", encoding="utf-8")
+            self.assertTrue(run_verify(PKG_ROOT, proj, checks=("evidence",))["passed"])
+
+    def test_session_scope_accepts_archived_card(self) -> None:
+        from principal_engineer.tools.verify import check_session_scope
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            files = ["a.py", "b.py", "c.py"]
+            self.assertTrue(check_session_scope(proj, files, feasibility_required=False))
+            archive = proj / ".principal" / "plan" / "archive"
+            archive.mkdir(parents=True)
+            (archive / "T1.md").write_text("# T1\nSteps: 1. do it\n", encoding="utf-8")
+            self.assertIn("Status", check_session_scope(proj, files, feasibility_required=False)[0])
+            (archive / "T1.md").write_text("# T1\nStatus: done\n", encoding="utf-8")
+            self.assertEqual(check_session_scope(proj, files, feasibility_required=False), [])
+            self.assertEqual(check_session_scope(proj, files[:2], feasibility_required=True), [])
+
     def _done_card(self, proj: Path, evidence: str) -> None:
         cards = proj / ".principal" / "plan" / "cards"
         cards.mkdir(parents=True, exist_ok=True)

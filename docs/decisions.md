@@ -49,3 +49,7 @@ Each decision is kept short (2–3 lines) with its rationale.
 ## D012 — Consecutive Stop-Block Limit
 **Decision:** `hook_runner` counts consecutive Stop blocks per project (`<data_dir>/stop_blocks.json`, reset on pass or after 10 idle minutes). After `verify.max_consecutive_blocks` (default 3) it allows the stop and prints the unresolved errors to stderr.
 **Reason:** Live Antigravity test (2026-12-06) blocked correctly but looped forever: Antigravity sends no `stop_hook_active`, and the agent would not edit a card it considered out of scope. Enforcement must not become a hang.
+
+## D013 — Multi-File Sessions Need a Card
+**Decision:** The `post_tool` hook records which project files each session edits (`<data_dir>/session_edits.json`; file-editing tools only, `.principal/` excluded; reset on a new session, kept across compact/resume). At Stop, `verify.check_session_scope` blocks when `verify.card_required_min_files` (default 3, `0` disables) or more files were edited and there is no task card, and then also requires a filled `feasibility.md` when `feasibility_required` is on.
+**Reason:** First Claude Code evals (2026-12-06, 2 pilots) showed 0/4 card creation and 0/4 feasibility notes even with the skills installed: the feasibility check only ran for an existing active card, so nothing checked a session that skipped the card. The rule moves from skill text into code.

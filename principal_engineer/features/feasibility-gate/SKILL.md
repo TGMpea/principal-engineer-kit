@@ -5,7 +5,7 @@ description: Use before any non-trivial task to surface impossible work, risky a
 
 # Principal Feasibility Gate
 
-1. **Five-line preflight note** (before writing code on non-trivial tasks):
+1. **Five-line preflight note** (first action on any non-trivial task: before code, a plan, or clarifying questions; write it even if you then stop to ask):
    - Goal in one sentence.
    - Key assumptions being made.
    - Single riskiest assumption.

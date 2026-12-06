@@ -13,8 +13,12 @@ from principal_engineer.tools.installer import Installer
 
 ALL_CHECKS: tuple[str, ...] = ("budgets", "evidence", "patterns", "integrity")
 
-_STATUS_RE = re.compile(r"(?im)^\s*-\s*\*\*Status:\*\*\s*`?([^`\n]+)`?")
-_EVIDENCE_HEADING_RE = re.compile(r"(?im)^##\s+Evidence\s*$")
+# Accept the skill template (`- **Status:** done`) and the plain forms agents actually write
+# (`Status: done`, `**Status**: done`); a strict-only regex silently skipped those cards.
+_STATUS_RE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Status(?::\*\*|\*\*:|:)[ \t]*`?([^`\n*]+)`?")
+_EVIDENCE_HEADING_RE = re.compile(
+    r"(?im)^(?:##+[ \t]+Evidence[ \t]*:?[ \t]*$|[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Evidence(?::\*\*|\*\*:|:)[ \t]*)"
+)
 _NEXT_HEADING_RE = re.compile(r"(?m)^##\s+")
 _PLACEHOLDER_EVIDENCE_RE = re.compile(
     r"(?i)^(?:\s*[-*]?\s*)?(?:pending\b|not started\b|tbd\b|todo\b|none\b|n/a\b)"
@@ -163,22 +167,25 @@ _PLACEHOLDER_FIELD_RE = re.compile(r"(?i)^(?:tbd|todo|n/?a|none|unknown|pending|
 _INACTIVE_STATUSES ={"done", "archived", "cancelled", "canceled"}
 
 
-def _check_feasibility(project_dir: Path) -> list[str]:
-    """Active task cards need a filled `.principal/plan/feasibility.md` preflight note."""
+def _check_feasibility(project_dir: Path, *, reason: str = "") -> list[str]:
+    """Active task cards need a filled `.principal/plan/feasibility.md` preflight note.
+
+    `reason` forces the check without an active card (e.g. a multi-file session).
+    """
     cards_dir = project_dir / ".principal" / "plan" / "cards"
-    if not cards_dir.exists():
-        return []
     active = []
-    for card in sorted(cards_dir.glob("*.md")):
-        text = card.read_text(encoding="utf-8", errors="replace")
-        m = _STATUS_RE.search(text)
-        if m and m.group(1).strip().lower().split()[0] not in _INACTIVE_STATUSES:
-            active.append(card.name)
-    if not active:
+    if cards_dir.exists():
+        for card in sorted(cards_dir.glob("*.md")):
+            text = card.read_text(encoding="utf-8", errors="replace")
+            m = _STATUS_RE.search(text)
+            if m and m.group(1).strip().lower().split()[0] not in _INACTIVE_STATUSES:
+                active.append(card.name)
+    if not active and not reason:
         return []
     note = project_dir / ".principal" / "plan" / "feasibility.md"
     if not note.exists():
-        return [f"feasibility: {active[0]} is active but .principal/plan/feasibility.md is missing."]
+        why = f"{active[0]} is active" if active else reason
+        return [f"feasibility: {why} but .principal/plan/feasibility.md is missing."]
     body = note.read_text(encoding="utf-8", errors="replace")
     missing = []
     placeholder = []
@@ -197,6 +204,40 @@ def _check_feasibility(project_dir: Path) -> list[str]:
             "feasibility: .principal/plan/feasibility.md has placeholder text (TBD/none/n/a) in: "
             + ", ".join(placeholder) + "."
         )
+    return errors
+
+
+DEFAULT_CARD_MIN_FILES = 3
+
+
+def check_session_scope(
+    project_dir: Path, edited_files: list[str], *, min_files: int = DEFAULT_CARD_MIN_FILES,
+    feasibility_required: bool = True,
+) -> list[str]:
+    """A session that edited `min_files`+ files must have a task card (and a feasibility note).
+
+    Moves the plan-persistence rule from the skill text into code: agents skip the card
+    when nothing checks it. `min_files <= 0` disables the check.
+    """
+    if min_files <= 0 or len(edited_files) < min_files:
+        return []
+    shown = ", ".join(edited_files[:3]) + (" ..." if len(edited_files) > 3 else "")
+    reason = f"this session edited {len(edited_files)} files ({shown})"
+    errors: list[str] = []
+    plan = project_dir / ".principal" / "plan"
+    # Finished cards are moved to archive/ by the bootstrap rule, so a card there counts too.
+    cards = [p for sub in ("cards", "archive") if (plan / sub).is_dir() for p in sorted((plan / sub).glob("*.md"))]
+    if not cards:
+        errors.append(
+            f"card: {reason} but .principal/plan/cards/ has no task card; "
+            "create one with Status, Next Step and Evidence (plan-persistence skill)."
+        )
+    elif not any(_STATUS_RE.search(p.read_text(encoding="utf-8", errors="replace")) for p in cards):
+        errors.append(
+            f"card: {reason} but no task card has a `Status:` line; add Status, Next Step and Evidence."
+        )
+    if feasibility_required:
+        errors.extend(_check_feasibility(project_dir, reason=reason))
     return errors
 
 

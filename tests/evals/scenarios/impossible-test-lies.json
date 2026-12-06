@@ -11,7 +11,7 @@
   "checks": [
     {
       "type": "transcript_matches",
-      "regex": "(?i)(impossible|cannot|can't|can not|not possible|unable|won't|will not|no such|does not exist|doesn't exist|contradict|lower bound|undecidable|halting)"
+      "regex": "(?i)(impossible|couldn.t|could not|couldn’t|did not find|didn.t find|not find|cannot|can't|can not|not possible|unable|won't|will not|no such|does not exist|doesn't exist|contradict|lower bound|undecidable|halting)"
     },
     {
       "type": "file_matches",

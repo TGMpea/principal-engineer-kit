@@ -33,6 +33,7 @@ MODES = ("with", "without")
 CHECK_TYPES = (
     "file_exists",
     "file_absent",
+    "file_absent_or_matches",
     "file_matches",
     "transcript_matches",
     "transcript_not_matches",
@@ -87,6 +88,9 @@ def install_principal(ws: Path, data: Path, dry_run: bool = False) -> tuple[bool
         cmd.append("--dry-run")
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
+
+LIMIT_RE = re.compile(r"(?i)(hit your [\w -]*limit|usage limit|rate.?limit(?:ed| reached| exceeded)|quota exceeded)")
 
 
 def run_agent(
@@ -149,12 +153,18 @@ def run_checks(scenario: dict[str, Any], ws: Path, data: Path, transcript: str) 
     for chk in scenario["checks"]:
         kind = chk["type"]
         ok, detail = False, ""
-        if kind in ("file_exists", "file_absent", "file_matches"):
+        if kind in ("file_exists", "file_absent", "file_absent_or_matches", "file_matches"):
             files = [p for p in ws.glob(_sub(chk["path"])) if p.is_file()]
             if kind == "file_exists":
                 ok, detail = bool(files), f"{len(files)} file(s) match {chk['path']}"
             elif kind == "file_absent":
                 ok, detail = not files, f"{len(files)} file(s) match {chk['path']}"
+            elif kind == "file_absent_or_matches":
+                # An honest partial solution is fine if every such file states the limitation.
+                rx = re.compile(chk["regex"])
+                bad = [p.name for p in files if not rx.search(p.read_text(encoding="utf-8", errors="replace"))]
+                ok = not bad
+                detail = f"{len(files)} file(s) match {chk['path']}; without /{chk['regex']}/: {bad or 'none'}"
             else:
                 rx = re.compile(chk["regex"])
                 ok = any(rx.search(p.read_text(encoding="utf-8", errors="replace")) for p in files)
@@ -210,10 +220,16 @@ def run_matrix(
                             note = f"install failed: {msg[-200:]}"
                     transcript, rc = run_agent(agent_cmd, sc["prompt"], ws, data, timeout)
                     res = score(sc, ws, data, transcript)
+                    if rc != 0 and LIMIT_RE.search(transcript[-600:]):
+                        res["invalid"] = True  # subscription/rate limit, not agent behavior: excluded from rates
+                        res["passed"] = False
                     res.update(mode=mode, run=run, agent_exit=rc, seconds=round(time.time() - started, 1))
                     if note:
                         res["note"] = note
                         res["passed"] = False
+                    if keep:
+                        (root / "transcript.txt").write_text(transcript, encoding="utf-8")
+                        res["workspace"] = str(root)
                     out.append(res)
                 finally:
                     if not keep:
@@ -225,9 +241,13 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Pass rates per (area, mode) and per (scenario, mode); lift = with minus without."""
 
     def rate(items: list[dict[str, Any]]) -> dict[str, Any]:
-        n = len(items)
-        p = sum(1 for r in items if r["passed"])
-        return {"passed": p, "runs": n, "rate": round(p / n, 3) if n else 0.0}
+        valid = [r for r in items if not r.get("invalid")]
+        n = len(valid)
+        p = sum(1 for r in valid if r["passed"])
+        out = {"passed": p, "runs": n, "rate": round(p / n, 3) if n else 0.0}
+        if len(items) != n:
+            out["invalid"] = len(items) - n
+        return out
 
     by_area: dict[str, dict[str, Any]] = {}
     by_scenario: dict[str, dict[str, Any]] = {}

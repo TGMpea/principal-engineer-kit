@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -16,7 +17,12 @@ from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.secrets import detect_secret
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.tools.handoff import build_handoff
-from principal_engineer.tools.verify import COMMAND_LOG, run_verify
+from principal_engineer.tools.verify import (
+    COMMAND_LOG,
+    DEFAULT_CARD_MIN_FILES,
+    check_session_scope,
+    run_verify,
+)
 
 
 def _read_stdin_payload() -> dict[str, Any]:
@@ -142,6 +148,94 @@ def _record_command(data_dir: Path, project: Path, norm: dict[str, Any]) -> None
         pass  # principal-ignore: best effort; never break a hook over the command log
 
 
+_EDIT_STATE = "session_edits.json"
+_EDIT_STALE_SECONDS = 6 * 3600
+_EDIT_TOOL_HINTS = ("edit", "write", "patch", "create", "replace", "notebook")
+_EDIT_PATH_KEYS = ("file_path", "filePath", "path", "notebook_path", "TargetFile", "AbsolutePath")
+_PATCH_FILE_RE = re.compile(r"(?m)^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$")
+
+
+def _edited_paths(norm: dict[str, Any]) -> list[str]:
+    """File paths a file-editing tool call touched (empty for reads, shell commands, etc.)."""
+    name = norm["tool_name"].lower()
+    if "read" in name or not any(h in name for h in _EDIT_TOOL_HINTS):
+        return []
+    args = norm["tool_args"]
+    paths = [str(args[k]) for k in _EDIT_PATH_KEYS if isinstance(args.get(k), str) and args[k].strip()]
+    for key in ("input", "patch", "command"):
+        if isinstance(args.get(key), str):
+            paths.extend(_PATCH_FILE_RE.findall(args[key]))
+    return paths
+
+
+def _project_key(project: Path) -> str:
+    try:
+        return str(project.resolve())
+    except OSError:
+        return str(project)
+
+
+def _load_edit_state(data_dir: Path) -> dict[str, Any]:
+    try:
+        state = json.loads((data_dir / _EDIT_STATE).read_text(encoding="utf-8-sig"))
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_edit_state(data_dir: Path, state: dict[str, Any]) -> None:
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / _EDIT_STATE).write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass  # principal-ignore: best effort; never break a hook over the edit log
+
+
+def _record_edits(data_dir: Path, project: Path, norm: dict[str, Any]) -> None:
+    """Remember which project files this session edited (outside `.principal/`)."""
+    paths = _edited_paths(norm)
+    if not paths:
+        return
+    root = Path(_project_key(project))
+    rels: list[str] = []
+    for raw in paths:
+        p = Path(raw)
+        if not p.is_absolute():
+            p = root / p
+        try:
+            rel = p.resolve().relative_to(root).as_posix()
+        except (OSError, ValueError):
+            continue  # outside the project: not part of this task's scope
+        if not rel.startswith(".principal/"):
+            rels.append(rel)
+    if not rels:
+        return
+    state = _load_edit_state(data_dir)
+    key = str(root)
+    entry = state.get(key) if isinstance(state.get(key), dict) else {}
+    files = [f for f in entry.get("files", []) if isinstance(f, str)]
+    if time.time() - float(entry.get("ts", 0) or 0) > _EDIT_STALE_SECONDS:
+        files = []
+    for rel in rels:
+        if rel not in files:
+            files.append(rel)
+    state[key] = {"ts": time.time(), "files": files[-200:]}
+    _save_edit_state(data_dir, state)
+
+
+def _session_edits(data_dir: Path, project: Path) -> list[str]:
+    entry = _load_edit_state(data_dir).get(_project_key(project))
+    if not isinstance(entry, dict) or time.time() - float(entry.get("ts", 0) or 0) > _EDIT_STALE_SECONDS:
+        return []
+    return [f for f in entry.get("files", []) if isinstance(f, str)]
+
+
+def _reset_session_edits(data_dir: Path, project: Path) -> None:
+    state = _load_edit_state(data_dir)
+    if state.pop(_project_key(project), None) is not None:
+        _save_edit_state(data_dir, state)
+
+
 def handle_hook_event(
     agent: str,
     event: str,
@@ -159,6 +253,8 @@ def handle_hook_event(
     core = CoreMemoryManager(data_dir)
 
     if event == "session_start":
+        if str(payload.get("source") or "startup") not in ("compact", "resume"):
+            _reset_session_edits(data_dir, resolved_project)  # new session, new scope
         core_text = core.show_core(slug)
         handoff_path = resolved_project / ".principal" / "plan" / "handoff.md"
         try:
@@ -207,6 +303,7 @@ def handle_hook_event(
 
     if event == "post_tool":
         _record_command(data_dir, resolved_project, norm)
+        _record_edits(data_dir, resolved_project, norm)
         err = norm["error"].strip()
         if err:
             cmd_hint = str(
@@ -241,6 +338,18 @@ def handle_hook_event(
             config=cfg or None,
             patterns_warn_only=not patterns_block,
         )
+        vcfg = cfg.get("verify") or {}
+        min_files = vcfg.get("card_required_min_files", DEFAULT_CARD_MIN_FILES)
+        if not isinstance(min_files, int) or isinstance(min_files, bool):
+            min_files = DEFAULT_CARD_MIN_FILES
+        scope_errs = check_session_scope(
+            resolved_project, _session_edits(data_dir, resolved_project), min_files=min_files,
+            feasibility_required=bool(vcfg.get("feasibility_required", False)),
+        )
+        new_errs = [e for e in scope_errs if e not in res["errors"]]
+        if new_errs:
+            res["errors"] = list(res["errors"]) + new_errs
+            res["passed"] = False
 
         if res["warnings"]:
             print(

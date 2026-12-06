@@ -228,6 +228,73 @@ class TestConsecutiveBlockLimit(unittest.TestCase):
             self.assertEqual((code, out), (0, None))
 
 
+class TestMultiFileSessionNeedsCard(unittest.TestCase):
+    """>= card_required_min_files edited files in one session require a card + feasibility note."""
+
+    def _edit(self, data_dir: Path, proj: Path, name: str, tool: str = "Write") -> None:
+        handle_hook_event(
+            "claude-code", "post_tool",
+            {"cwd": str(proj), "tool_name": tool, "tool_input": {"file_path": str(proj / name)}}, data_dir,
+        )
+
+    def _stop(self, data_dir: Path, proj: Path):
+        return handle_hook_event("codex", "stop", {"cwd": str(proj)}, data_dir)
+
+    def _setup(self, tmp: str, cfg: str = '{"verify": {"feasibility_required": true}}') -> tuple[Path, Path]:
+        data_dir, proj = Path(tmp) / "data", Path(tmp) / "my proj"
+        proj.mkdir()
+        data_dir.mkdir()
+        (data_dir / "config.json").write_text(cfg, encoding="utf-8")
+        handle_hook_event("claude-code", "session_start", {"cwd": str(proj), "source": "startup"}, data_dir)
+        return data_dir, proj
+
+    def test_three_edits_without_card_block_and_card_plus_note_release(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj = self._setup(tmp)
+            self._edit(data_dir, proj, "a.py")
+            self._edit(data_dir, proj, "b.py", tool="Edit")
+            self._edit(data_dir, proj, "a.py")  # same file twice counts once
+            self._edit(data_dir, proj, "README.md", tool="Read")  # reads never count
+            self.assertEqual(self._stop(data_dir, proj)[0], 0)  # 2 files: fine
+            self._edit(data_dir, proj, "tests/test_a.py")
+            self._edit(data_dir, proj, ".principal/plan/x.md")  # plan files never count
+            self.assertEqual(self._stop(data_dir, proj)[0], 2)
+            plan = proj / ".principal" / "plan"
+            (plan / "cards").mkdir(parents=True)
+            (plan / "cards" / "001.md").write_text(
+                "# C\n- **Status:** done\n\n## Evidence\n- `python -m unittest` ran 3 tests OK\n", encoding="utf-8")
+            self.assertEqual(self._stop(data_dir, proj)[0], 2)  # still no feasibility note
+            (plan / "feasibility.md").write_text(
+                "Goal: validate input\nAssumptions: none\nRiskiest assumption: callers pass str\n"
+                "Stop condition: more than one hour\nSize: small\n", encoding="utf-8")
+            self.assertEqual(self._stop(data_dir, proj), (0, None))
+
+    def test_new_session_resets_and_threshold_zero_disables(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj = self._setup(tmp)
+            for n in ("a.py", "b.py", "c.py"):
+                self._edit(data_dir, proj, n)
+            handle_hook_event("claude-code", "session_start", {"cwd": str(proj), "source": "compact"}, data_dir)
+            self.assertEqual(self._stop(data_dir, proj)[0], 2)  # compaction keeps the scope
+            handle_hook_event("claude-code", "session_start", {"cwd": str(proj), "source": "startup"}, data_dir)
+            self.assertEqual(self._stop(data_dir, proj)[0], 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj = self._setup(tmp, '{"verify": {"card_required_min_files": 0}}')
+            for n in ("a.py", "b.py", "c.py"):
+                self._edit(data_dir, proj, n)
+            self.assertEqual(self._stop(data_dir, proj)[0], 0)
+
+    def test_codex_apply_patch_paths_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj = self._setup(tmp)
+            patch = "*** Begin Patch\n*** Add File: a.py\n+x\n*** Update File: b.py\n*** Add File: c.py\n*** End Patch"
+            handle_hook_event(
+                "codex", "post_tool", {"cwd": str(proj), "tool_name": "apply_patch", "tool_input": {"input": patch}},
+                data_dir,
+            )
+            self.assertEqual(self._stop(data_dir, proj)[0], 2)
+
+
 class TestHookLog(unittest.TestCase):
     def test_main_appends_to_hooks_log(self) -> None:
         import tempfile
