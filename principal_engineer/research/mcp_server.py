@@ -13,7 +13,7 @@ from principal_engineer.research.providers import HttpCaller, load_api_key, sear
 from principal_engineer.research.reader import FetcherFn, fetch_clean_page, validate_public_url
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "principal-research", "version": "0.1.2"}
+SERVER_INFO = {"name": "principal-research", "version": "0.2.0"}
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {

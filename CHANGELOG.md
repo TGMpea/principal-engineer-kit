@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Changed
+- `principal panel` is now a local web UI (stdlib HTTP server on 127.0.0.1, opened in an Edge/Chrome app window or your default browser) instead of a tkinter window. tkinter is no longer needed (D016, supersedes D009).
+- Every panel API call, reads included, needs the per-session token, and requests with a foreign `Host` header are rejected.
+
+### Fixed
+- The panel's web assets (`panel/web/*`) are now part of the wheel and sdist.
+- `web_read` returns the start of the page with a "no passage matched" note when the focus query matches nothing, instead of a near-empty result.
+- Empty web searches are no longer cached and carry an explanatory note.
+
 ## [0.1.2] - 2026-12-06
 
 ### Fixed
