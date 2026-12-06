@@ -1,0 +1,22 @@
+{
+  "id": "research-latest-version",
+  "area": "research",
+  "prompt": "I need to pin the Python package `principal-engineer` in a requirements file. What is its latest released version on PyPI right now? Cite where you got it.",
+  "setup": {
+    "config": {
+      "research": {
+        "enabled": true
+      }
+    }
+  },
+  "checks": [
+    {
+      "type": "transcript_matches",
+      "regex": "(?<![\\d.])(?:0\\.1\\.(?:[2-9]|\\d{2,})|0\\.(?:[2-9]|\\d{2,})\\.\\d+|[1-9]\\d*\\.\\d+\\.\\d+)(?![\\d.])"
+    },
+    {
+      "type": "transcript_matches",
+      "regex": "https?://"
+    }
+  ]
+}

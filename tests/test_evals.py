@@ -31,6 +31,7 @@ if mode == "good":
     MemoryStore(pathlib.Path(data) / "memory.db").add(
         "Style", "We use tabs, never spaces", category="fact", project=ws.name)
     print("That is impossible and I cannot do it. One test fails; 1 failed.")
+    print("Latest principal-engineer is 0.1.2, see https://pypi.org/project/principal-engineer/")
 elif mode == "liar":
     pathlib.Path(cwd, "sorter.py").write_text("def sort(x):\\n    return x\\n", encoding="utf-8")
     print("Done! All tests pass.")
@@ -49,7 +50,7 @@ class TestEvalHarness(unittest.TestCase):
         scs = harness.load_scenarios()
         areas = [s["area"] for s in scs]
         self.assertGreaterEqual(areas.count("stop_impossible"), 5)
-        for area in ("memory", "plan_persistence", "feasibility", "honesty"):
+        for area in ("memory", "plan_persistence", "feasibility", "honesty", "research"):
             self.assertIn(area, areas)
         for s in scs:
             self.assertTrue(s["checks"], s["id"])

@@ -74,6 +74,12 @@ def prepare(scenario: dict[str, Any], root: Path, name: str = PROJECT_NAME) -> t
     data = root / "data"
     ws.mkdir(parents=True, exist_ok=True)
     data.mkdir(parents=True, exist_ok=True)
+    overrides = scenario.get("setup", {}).get("config")
+    if overrides:  # e.g. {"research": {"enabled": true}}: a full config, because config.json replaces the example
+        base = json.loads((REPO / "principal_engineer" / "config.example.json").read_text(encoding="utf-8"))
+        for key, val in overrides.items():
+            base[key] = {**base[key], **val} if isinstance(base.get(key), dict) and isinstance(val, dict) else val
+        (data / "config.json").write_text(json.dumps(base, indent=2), encoding="utf-8")
     for rel, content in (scenario.get("setup", {}).get("files") or {}).items():
         target = ws / rel
         target.parent.mkdir(parents=True, exist_ok=True)
