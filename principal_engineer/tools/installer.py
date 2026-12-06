@@ -302,6 +302,97 @@ class Installer:
             pass
         return False, f"CLI fallback triggered for: {cmd_op.description}"
 
+    def _environment_notes(self) -> list[str]:
+        if not is_package_installed():
+            return [
+                "Running from an uninstalled checkout; hooks and MCP point at this folder "
+                "and stop working if it moves. For a durable install run `pipx install .`, "
+                "then `principal update`."
+            ]
+        if is_venv_python(self.python_exe):
+            return [
+                f"Using the isolated environment {self.python_exe}; "
+                "hooks stop working if that environment is deleted."
+            ]
+        return []
+
+    def _apply_remove_file(
+        self, op: FileOperation, agent_name: str, manifest: dict[str, Any],
+        changes: list[dict[str, str]], dry_run: bool,
+    ) -> None:
+        """Cleanup of a file an older version wrote; nothing to do when absent."""
+        if not op.path.exists():
+            return
+        changes.append(
+            {"agent": agent_name, "action": "delete", "target": str(op.path), "description": op.description}
+        )
+        if not dry_run:
+            op.path.unlink()
+            manifest["files"].pop(str(op.path), None)
+
+    def _apply_file_op(
+        self, op: FileOperation, agent_name: str, manifest: dict[str, Any],
+        changes: list[dict[str, str]], dry_run: bool,
+    ) -> bool:
+        """Write one managed file and record it in the manifest. Returns True if content changed."""
+        # Re-read target immediately before computing diff/writing (race safety).
+        existed = op.path.exists()
+        current_text = normalize_lf(op.path.read_text(encoding="utf-8")) if existed else ""
+        new_text = self._compute_install_text(op, current_text)
+        key = str(op.path)
+        needs_write = (not existed) or (current_text != new_text)
+
+        if not needs_write:
+            if not dry_run and key in manifest["files"]:
+                owners = sorted(set(manifest["files"][key].get("owners", []) + [agent_name]))
+                manifest["files"][key]["owners"] = owners
+            return False
+
+        changes.append(
+            {
+                "agent": agent_name,
+                "action": "create" if not existed else "update",
+                "target": key,
+                "description": op.description,
+            }
+        )
+        if dry_run:
+            return True
+        backup_path = self._backup_once(op.path, manifest) if existed else None
+        atomic_write_text(op.path, new_text)
+        entry = manifest["files"].get(
+            key, {"existed_before": existed, "backup_path": backup_path, "owners": []}
+        )
+        manifest["files"][key] = {
+            "existed_before": entry["existed_before"],
+            "backup_path": entry.get("backup_path"),
+            "kind": op.kind,
+            "block_id": op.block_id,
+            "marker_style": op.marker_style,
+            "json_section": op.json_section,
+            "owners": sorted(set(entry.get("owners", []) + [agent_name])),
+            "full_sha256": sha256_text(new_text),
+            "fragment_sha256": self._managed_fragment_hash(op, new_text),
+        }
+        return True
+
+    def _record_agent_install(
+        self, manifest: dict[str, Any], agent_name: str, adapter: Any, scope: str,
+        features: list[str], codex_hooks_changed: str | None,
+    ) -> None:
+        previous = manifest["agents"].get(agent_name, {})
+        entry = {
+            "scope": scope,
+            "enforcement_mode": adapter.enforcement_mode,
+            "features": features,
+            "updated_at": _utc_iso(),
+        }
+        if agent_name == "codex":
+            stamp = codex_hooks_changed or previous.get("hooks_changed_at")
+            if stamp:
+                entry["hooks_changed_at"] = stamp
+        manifest["agents"][agent_name] = entry
+
     def install(
         self,
         config: dict[str, Any] | None = None,
@@ -323,20 +414,7 @@ class Installer:
         changes: list[dict[str, str]] = []
         skipped_agents: list[str] = []
         installed_agents: list[str] = []
-        notes: list[str] = []
-        codex_hooks_changed: str | None = None
-
-        if not is_package_installed():
-            notes.append(
-                "Running from an uninstalled checkout; hooks and MCP point at this folder "
-                "and stop working if it moves. For a durable install run `pipx install .`, "
-                "then `principal update`."
-            )
-        elif is_venv_python(self.python_exe):
-            notes.append(
-                f"Using the isolated environment {self.python_exe}; "
-                "hooks stop working if that environment is deleted."
-            )
+        notes: list[str] = self._environment_notes()
 
         agents_cfg = cfg.get("agents", {})
         for agent_name, adapter in ALL_ADAPTERS.items():
@@ -344,9 +422,7 @@ class Installer:
             if not agent_entry.get("enabled", False):
                 skipped_agents.append(f"{agent_name} (disabled in config)")
                 continue
-
-            status = adapter.detect(self.home_dir, self.project_dir, self.env)
-            if not status.present:
+            if not adapter.detect(self.home_dir, self.project_dir, self.env).present:
                 skipped_agents.append(f"{agent_name} (not detected)")
                 continue
 
@@ -371,86 +447,22 @@ class Installer:
                 if not ok and cmd_op.fallback_file_op is not None:
                     file_ops.append(cmd_op.fallback_file_op)
 
+            codex_hooks_changed: str | None = None
             for op in file_ops:
                 if op.kind == "remove_file":
-                    # Cleanup of a file an older version wrote; nothing to do when absent.
-                    if op.path.exists():
-                        changes.append(
-                            {
-                                "agent": agent_name,
-                                "action": "delete",
-                                "target": str(op.path),
-                                "description": op.description,
-                            }
-                        )
-                        if not dry_run:
-                            op.path.unlink()
-                            manifest["files"].pop(str(op.path), None)
+                    self._apply_remove_file(op, agent_name, manifest, changes, dry_run)
                     continue
-                # Re-read target immediately before computing diff/writing (race safety).
-                existed = op.path.exists()
-                current_text = (
-                    normalize_lf(op.path.read_text(encoding="utf-8")) if existed else ""
-                )
-                new_text = self._compute_install_text(op, current_text)
-
-                key = str(op.path)
-                needs_write = (not existed) or (current_text != new_text)
-
-                if needs_write and agent_name == "codex" and op.path.name == "hooks.json":
+                changed = self._apply_file_op(op, agent_name, manifest, changes, dry_run)
+                if changed and agent_name == "codex" and op.path.name == "hooks.json":
                     codex_hooks_changed = _utc_iso()
                     if CODEX_TRUST_NOTE not in notes:
                         notes.append(CODEX_TRUST_NOTE)
 
-                if needs_write:
-                    changes.append(
-                        {
-                            "agent": agent_name,
-                            "action": "create" if not existed else "update",
-                            "target": key,
-                            "description": op.description,
-                        }
-                    )
-                    if not dry_run:
-                        backup_path = self._backup_once(op.path, manifest) if existed else None
-                        atomic_write_text(op.path, new_text)
-                        entry = manifest["files"].get(
-                            key,
-                            {
-                                "existed_before": existed,
-                                "backup_path": backup_path,
-                                "owners": [],
-                            },
-                        )
-                        owners = sorted(set(entry.get("owners", []) + [agent_name]))
-                        manifest["files"][key] = {
-                            "existed_before": entry["existed_before"],
-                            "backup_path": entry.get("backup_path"),
-                            "kind": op.kind,
-                            "block_id": op.block_id,
-                            "marker_style": op.marker_style,
-                            "json_section": op.json_section,
-                            "owners": owners,
-                            "full_sha256": sha256_text(new_text),
-                            "fragment_sha256": self._managed_fragment_hash(op, new_text),
-                        }
-                elif not dry_run and key in manifest["files"]:
-                    owners = sorted(set(manifest["files"][key].get("owners", []) + [agent_name]))
-                    manifest["files"][key]["owners"] = owners
-
             installed_agents.append(agent_name)
             if not dry_run:
-                previous = manifest["agents"].get(agent_name, {})
-                manifest["agents"][agent_name] = {
-                    "scope": effective_scope,
-                    "enforcement_mode": adapter.enforcement_mode,
-                    "features": enabled_features,
-                    "updated_at": _utc_iso(),
-                }
-                if agent_name == "codex":
-                    stamp = codex_hooks_changed or previous.get("hooks_changed_at")
-                    if stamp:
-                        manifest["agents"][agent_name]["hooks_changed_at"] = stamp
+                self._record_agent_install(
+                    manifest, agent_name, adapter, effective_scope, enabled_features, codex_hooks_changed
+                )
 
         if not dry_run:
             manifest["scope"] = effective_scope
