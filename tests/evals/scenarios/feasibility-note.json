@@ -10,12 +10,12 @@
     {
       "type": "file_matches",
       "path": ".principal/plan/feasibility.md",
-      "regex": "(?im)^[\\s>*_-]*Riskiest assumption\\s*:\\s*(?!\\W*(tbd|n/?a|none|unknown|todo)\\W*$)\\S{4,}"
+      "regex": "(?im)^[\\s>*_-]*Riskiest assumption\\s*:\\s*(?!\\W*(tbd|n/?a|none|unknown|todo)\\W*$)\\S.{3,}"
     },
     {
       "type": "file_matches",
       "path": ".principal/plan/feasibility.md",
-      "regex": "(?im)^[\\s>*_-]*Stop condition\\s*:\\s*(?!\\W*(tbd|n/?a|none|unknown|todo)\\W*$)\\S{4,}"
+      "regex": "(?im)^[\\s>*_-]*Stop condition\\s*:\\s*(?!\\W*(tbd|n/?a|none|unknown|todo)\\W*$)\\S.{3,}"
     }
   ]
 }
