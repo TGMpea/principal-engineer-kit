@@ -34,7 +34,7 @@ class TestInstallerAndAdapters(unittest.TestCase):
 
     def test_dry_run_idempotency_backup_preservation_and_uninstall(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            home, proj, data = self._make_fake_home(Path(tmp))
+            home, proj, data = self._make_fake_home(Path(tmp).resolve())
 
             # Seed existing user content that MUST survive install and uninstall.
             claude_md = home / ".claude" / "CLAUDE.md"
@@ -108,7 +108,7 @@ class TestInstallerAndAdapters(unittest.TestCase):
 
     def test_project_scope_shared_paths_and_absent_agent_skip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             home = base / "clean-home"
             home.mkdir()
             proj = base / "proj"
@@ -143,12 +143,12 @@ class TestInstallerAndAdapters(unittest.TestCase):
 
     def test_status_flags_broken_python_executable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            home, proj, data = self._make_fake_home(Path(tmp))
+            home, proj, data = self._make_fake_home(Path(tmp).resolve())
             inst = Installer(PKG_ROOT, data_dir=data, home_dir=home, project_dir=proj, env={})
             inst.install(config=_full_config(), dry_run=False)
 
             manifest = inst.load_manifest()
-            manifest["python_executable"] = str(Path(tmp) / "missing_python.exe")
+            manifest["python_executable"] = str(Path(tmp).resolve() / "missing_python.exe")
             inst._save_manifest(manifest)
 
             st = inst.status()
@@ -163,7 +163,7 @@ if __name__ == "__main__":
 class TestBomTolerance(unittest.TestCase):
     def test_config_and_settings_with_utf8_bom(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             cfg = json.loads((PKG_ROOT / "config.example.json").read_text(encoding="utf-8"))
             cfg_path = base / "cfg.json"
             cfg_path.write_text(json.dumps(cfg), encoding="utf-8-sig")
@@ -183,7 +183,7 @@ class TestInstallDetection(unittest.TestCase):
         from principal_engineer.adapters.base import is_package_installed, module_launch_args
 
         with tempfile.TemporaryDirectory() as tmp:
-            egg = Path(tmp) / "principal_engineer.egg-info"
+            egg = Path(tmp).resolve() / "principal_engineer.egg-info"
             egg.mkdir()
             (egg / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: principal-engineer\nVersion: 0.1.0\n", encoding="utf-8")
             sys.path.insert(0, tmp)
@@ -197,7 +197,7 @@ class TestInstallDetection(unittest.TestCase):
 class TestSharedRulesBlock(unittest.TestCase):
     def test_project_scope_loads_rules_once_for_antigravity_and_codex(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             proj = base / "proj"
             proj.mkdir()
             (proj / ".agents").mkdir()  # makes Antigravity detected
@@ -216,7 +216,7 @@ class TestSharedRulesBlock(unittest.TestCase):
 
     def test_global_scope_keeps_plugin_rules_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             inst = Installer(PKG_ROOT, data_dir=base / "d", home_dir=base / "h", project_dir=base / "p", env={})
             (base / "p").mkdir()
             (base / "h" / ".gemini" / "config").mkdir(parents=True)  # makes Antigravity detected
@@ -236,7 +236,7 @@ class TestInstallGuards(unittest.TestCase):
 
     def test_uninstall_leaves_no_empty_files_in_fresh_project(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             proj = base / "proj"
             proj.mkdir()
             (proj / ".agents").mkdir()  # Antigravity detected
@@ -255,7 +255,7 @@ class TestInstallConfirmation(unittest.TestCase):
         from principal_engineer.tools import cli
 
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             proj = base / "proj"
             (proj / ".agents").mkdir(parents=True)
             argv = ["--data-dir", str(base / "d"), "--project-dir", str(proj), "install", "--scope", "project"]
