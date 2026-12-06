@@ -92,7 +92,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 ## Limits
 
 - Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
-- Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). Codex and Antigravity have no measured rate yet.
+- Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). Codex has no measured rate. Antigravity had a small hand-run pilot on the memory scenario only (3 valid runs, correct project each time, one of them without the MCP tool connecting), which is too few runs to call a rate.
 - Stop blocking was seen live on Claude Code, Codex and Antigravity. Codex hooks stay inactive until you trust them once (`/hooks` in the TUI), and the trust hash changes when the hook command changes (for example after `principal update`). Antigravity does not send a "stop hook active" flag, so blocking is capped (`verify.max_consecutive_blocks`, default 3) to avoid a loop. The git pre-commit hook is the agent-independent backstop.
 - The Claude Code plugin install is validated with `claude plugin validate` only.
 - Antigravity keeps one MCP process per plugin name across workspaces until the app is fully closed, so quit it between projects when testing.
