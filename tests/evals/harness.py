@@ -256,6 +256,61 @@ def run_matrix(
     return out
 
 
+def parse_codex_rollout(path: Path) -> dict[str, Any]:
+    """Cost of one Codex session file: wall seconds, tokens, tool calls, model turns.
+
+    Codex does not report cost to the process that started it, so the saved rollout
+    (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`) is the only source for GUI/TUI runs.
+    """
+    from datetime import datetime
+
+    first = last = ""
+    usage: dict[str, Any] = {}
+    calls = turns = 0
+    cwd = ""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        payload = rec.get("payload") or {}
+        stamp = str(rec.get("timestamp") or "")
+        first = first or stamp
+        last = stamp or last
+        if rec.get("type") == "session_meta":
+            cwd = str(payload.get("cwd") or "")
+        kind = payload.get("type")
+        if kind == "token_count" and payload.get("info"):
+            usage = payload["info"].get("total_token_usage") or usage
+            turns += 1
+        elif kind in ("custom_tool_call", "function_call", "local_shell_call"):
+            calls += 1
+
+    def _ts(value: str) -> datetime:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    seconds = round((_ts(last) - _ts(first)).total_seconds(), 1) if first and last else 0.0
+    cached = int(usage.get("cached_input_tokens", 0))
+    return {
+        "cwd": cwd, "seconds": seconds, "tool_calls": calls, "model_turns": turns,
+        "total_tokens": int(usage.get("total_tokens", 0)),
+        "uncached_input_tokens": int(usage.get("input_tokens", 0)) - cached,
+        "output_tokens": int(usage.get("output_tokens", 0)),
+    }
+
+
+def codex_usage(cwd: Path, sessions_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Usage of every Codex session whose working directory is `cwd` (oldest first)."""
+    root = sessions_dir or Path.home() / ".codex" / "sessions"
+    want = os.path.normcase(os.path.normpath(str(cwd)))
+    found = []
+    for f in sorted(root.glob("**/rollout-*.jsonl")):
+        info = parse_codex_rollout(f)
+        if info["cwd"] and os.path.normcase(os.path.normpath(info["cwd"])) == want:
+            found.append({"file": f.name, **info})
+    return found
+
+
 def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Pass rates per (area, mode) and per (scenario, mode); lift = with minus without."""
 
@@ -279,7 +334,13 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         for modes in table.values():
             if "with" in modes and "without" in modes:
                 modes["lift"] = round(modes["with"]["rate"] - modes["without"]["rate"], 3)
-    return {"by_area": area_out, "by_scenario": scen_out}
+    overhead: dict[str, Any] = {}
+    for scen, modes in by_scenario.items():
+        avg = {m: sum(r.get("seconds", 0) for r in v) / len(v) for m, v in modes.items() if v}
+        if avg.get("with") and avg.get("without"):
+            overhead[scen] = {"with_s": round(avg["with"], 1), "without_s": round(avg["without"], 1),
+                              "ratio": round(avg["with"] / avg["without"], 2)}
+    return {"by_area": area_out, "by_scenario": scen_out, "overhead": overhead}
 
 
 def format_summary(summary: dict[str, Any]) -> str:
@@ -296,4 +357,8 @@ def format_summary(summary: dict[str, Any]) -> str:
                 name.ljust(34) + cell(modes.get("with")).rjust(12) + cell(modes.get("without")).rjust(12)
                 + (f"{lift:+.2f}" if lift is not None else "-").rjust(8)
             )
+    if summary.get("overhead"):
+        lines.append("-- OVERHEAD (mean seconds, with / without)")
+        for name, o in sorted(summary["overhead"].items()):
+            lines.append(f"{name.ljust(34)}{o['with_s']:>8}s{o['without_s']:>8}s   x{o['ratio']}")
     return "\n".join(lines)

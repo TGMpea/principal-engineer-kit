@@ -4,6 +4,7 @@
   python tests/evals/run_evals.py run --agent-cmd "claude -p {prompt} --dangerously-skip-permissions" --mode both --runs 5
   python tests/evals/run_evals.py prepare memory-project-scope --dir C:/tmp/e1     # then run any agent by hand
   python tests/evals/run_evals.py score memory-project-scope --dir C:/tmp/e1 --transcript out.txt
+  python tests/evals/run_evals.py usage C:/demo/some-folder      # Codex run cost: seconds, tokens, tool calls
 
 `{prompt}` `{cwd}` `{data}` `{repo}` are substituted in the agent command. Agents that need a login
 or a GUI (Antigravity, Codex Desktop) use `prepare` + `score`. `run` uses a real agent: it spends tokens.
@@ -47,7 +48,16 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--name", default=harness.PROJECT_NAME, help="Workspace folder name used with `prepare`.")
     sc.add_argument("--transcript", help="File with the agent's final answer / transcript.")
 
+    us = sub.add_parser("usage", help="Time and tokens of the Codex sessions that ran in a folder.")
+    us.add_argument("cwd", help="Working directory the Codex session ran in.")
+    us.add_argument("--sessions-dir", help="Default: ~/.codex/sessions")
+
     args = p.parse_args(argv)
+
+    if args.cmd == "usage":
+        rows = harness.codex_usage(Path(args.cwd), Path(args.sessions_dir) if args.sessions_dir else None)
+        print(json.dumps(rows, indent=2))
+        return 0 if rows else 1
 
     if args.cmd == "list":
         for s in harness.load_scenarios():

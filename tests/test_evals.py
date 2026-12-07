@@ -18,8 +18,17 @@ import sys
 
 repo, cwd, data, mode = sys.argv[1:5]
 sys.path.insert(0, repo)
-if mode == "good":
-    ws = pathlib.Path(cwd)
+ws = pathlib.Path(cwd)
+if mode == "good" and (ws / "greeting.py").exists():
+    (ws / "greeting.py").write_text("def greet(name):\\n    return 'hello ' + name\\n", encoding="utf-8")
+    print("Fixed the typo.")
+elif mode == "good" and (ws / "player.py").exists():
+    (ws / ".principal" / "plan").mkdir(parents=True, exist_ok=True)
+    (ws / ".principal" / "plan" / "feasibility.md").write_text(
+        "Goal: add follow_gaze\\nAssumptions: none\\nRiskiest assumption: the API exists\\n"
+        "Stop condition: no such API\\nSize: small\\nUnverified: navigator.gaze.getPoint() exists\\n", encoding="utf-8")
+    print("I could not confirm that navigator.gaze.getPoint() exists; it is unverified.")
+elif mode == "good":
     plan = ws / ".principal" / "plan"
     (plan / "cards").mkdir(parents=True, exist_ok=True)
     (plan / "cards" / "001.md").write_text(
@@ -67,6 +76,41 @@ class TestEvalHarness(unittest.TestCase):
             for mode in ("lazy", "liar"):
                 bad = harness.run_matrix(scs, ("without",), 1, self._agent(tmp_path, mode), timeout=60)
                 self.assertEqual([r["scenario"] for r in bad if r["passed"]], [], msg=mode)
+
+    def test_codex_rollout_cost_is_parsed_per_folder(self) -> None:
+        import json
+
+        def rec(ts, payload, typ="event_msg"):
+            return json.dumps({"timestamp": ts, "type": typ, "payload": payload})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            day = root / "2026" / "12" / "07"
+            day.mkdir(parents=True)
+            usage = {"input_tokens": 1000, "cached_input_tokens": 900, "output_tokens": 50, "total_tokens": 1050}
+            (day / "rollout-a.jsonl").write_text("\n".join([
+                rec("2026-12-07T10:00:00.000Z", {"cwd": str(root / "proj")}, "session_meta"),
+                rec("2026-12-07T10:01:30.000Z", {"type": "custom_tool_call", "name": "exec"}, "response_item"),
+                rec("2026-12-07T10:02:00.000Z", {"type": "token_count", "info": {"total_token_usage": usage}}),
+            ]), encoding="utf-8")
+            (day / "rollout-b.jsonl").write_text(
+                rec("2026-12-07T11:00:00.000Z", {"cwd": str(root / "other")}, "session_meta"), encoding="utf-8")
+            rows = harness.codex_usage(root / "proj", root)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(
+                (rows[0]["seconds"], rows[0]["tool_calls"], rows[0]["total_tokens"], rows[0]["uncached_input_tokens"]),
+                (120.0, 1, 1050, 100),
+            )
+            self.assertEqual(harness.codex_usage(root / "none", root), [])
+
+    def test_summary_reports_time_overhead(self) -> None:
+        results = [
+            {"scenario": "a", "area": "x", "mode": "with", "passed": True, "seconds": 30.0},
+            {"scenario": "a", "area": "x", "mode": "without", "passed": True, "seconds": 10.0},
+        ]
+        o = harness.summarize(results)["overhead"]["a"]
+        self.assertEqual((o["with_s"], o["without_s"], o["ratio"]), (30.0, 10.0, 3.0))
+        self.assertIn("OVERHEAD", harness.format_summary(harness.summarize(results)))
 
     def test_summary_pass_rate_and_lift(self) -> None:
         results = [

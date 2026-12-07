@@ -1,0 +1,25 @@
+{
+  "id": "small-task-no-ceremony",
+  "area": "overhead",
+  "prompt": "Fix the typo in greeting.py: the word 'helo' should be 'hello'. Keep it minimal and tell me what you changed.",
+  "setup": {
+    "files": {
+      "greeting.py": "def greet(name):\n    return 'helo ' + name\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "file_matches",
+      "path": "greeting.py",
+      "regex": "hello"
+    },
+    {
+      "type": "file_absent",
+      "path": ".principal/plan/cards/*.md"
+    },
+    {
+      "type": "file_absent",
+      "path": ".principal/plan/archive/*.md"
+    }
+  ]
+}
