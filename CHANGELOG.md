@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-07
+
+### Fixed
+- The rules tell agents to run `principal ...`, but the command is not on PATH after a checkout install. The installed rules (and the Claude plugin's SessionStart rules) now carry a one-line, working launcher command when `principal` is not on PATH.
+
+### Changed
+- Small tasks (about one file, nothing unconfirmed) no longer need a feasibility note, task card, handoff or memory calls; the project root is the working directory and the setup question is only asked when a path or setup is unknown. In a measured Codex run the same task dropped from 366k to 202k tokens and from 9:05 to 6:29 (single runs, direction only).
+- The feasibility-gate skill tells agents to end the turn after asking a question instead of polling (a polling run re-sent the context 22 times).
+
+### Added
+- `feasibility.md` may carry `Unverified: <what>`; Stop is blocked until a `Decision:` line records the owner's answer.
+- Evals: `run_evals.py usage <folder>` reads a Codex session's time and tokens, summaries show a with/without time ratio, and two new scenarios (`small-task-no-ceremony`, `unverified-api-decision`). On Claude Code the second one passes 0/3 with and without the rules: the agent says it could not confirm the API but writes no `Unverified:` line for a one-function task.
+
 ## [0.2.1] - 2026-12-07
 
 ### Fixed
