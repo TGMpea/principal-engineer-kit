@@ -233,6 +233,33 @@ def _check_unverified(project_dir: Path) -> list[str]:
     ]
 
 
+_HEDGE_RE = re.compile(
+    r"(?i)\b(?:(?:could|can|did|was|were|am|is)(?:\s+not|n['’]t)|cannot|unable to|not able to|"
+    r"(?:not|n['’]t)\s+(?:sure|certain))\b[^.\n]{0,40}\b(?:confirm|verif(?:y|ied)|find|check|sure|certain|exists?)\b"
+    r"|\bunverified\b|\bunconfirmed\b"
+    r"|do[ğg]rulayamad[ıi]m|do[ğg]rulanamad[ıi]|teyit edemedim|emin de[ğg]ilim"
+)
+
+
+def check_unconfirmed_message(project_dir: Path, message: str) -> list[str]:
+    """The final chat message admits something went unconfirmed: feasibility.md must carry an `Unverified:` line.
+
+    Closes the gap where the agent says "I could not confirm X" in chat but never records it, so the
+    `Unverified`/`Decision` gate never runs. `Unverified: none` satisfies it.
+    """
+    if not message or not _HEDGE_RE.search(message):
+        return []
+    note = project_dir / ".principal" / "plan" / "feasibility.md"
+    body = note.read_text(encoding="utf-8", errors="replace") if note.exists() else ""
+    if re.search(r"(?im)^[\s>*_-]*Unverified\s*:\s*\S", body):
+        return []
+    return [
+        "feasibility: your final message says something could not be confirmed, but .principal/plan/feasibility.md "
+        "has no `Unverified:` line. Add `Unverified: <what>` (then ask the owner and record `Decision:`), "
+        "or `Unverified: none` if nothing you relied on is unconfirmed."
+    ]
+
+
 DEFAULT_CARD_MIN_FILES = 3
 
 

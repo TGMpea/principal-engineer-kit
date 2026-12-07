@@ -22,6 +22,7 @@ from principal_engineer.tools.verify import (
     COMMAND_LOG,
     DEFAULT_CARD_MIN_FILES,
     check_session_scope,
+    check_unconfirmed_message,
     run_verify,
 )
 
@@ -69,6 +70,7 @@ def normalize_hook_payload(agent: str, event: str, payload: dict[str, Any]) -> d
         "tool_args": tool_args if isinstance(tool_args, dict) else {},
         "error": str(error_val) if error_val else "",
         "loop_active": loop_active,
+        "last_message": str(payload.get("last_assistant_message") or ""),
     }
 
 
@@ -360,6 +362,8 @@ def _verify_for_stop(call: _HookCall, cfg: dict[str, Any]) -> dict[str, Any]:
         min_files=_int_setting(vcfg, "card_required_min_files", DEFAULT_CARD_MIN_FILES),
         feasibility_required=bool(vcfg.get("feasibility_required", False)),
     )
+    if vcfg.get("unconfirmed_message_block", True):
+        scope_errs = list(scope_errs) + check_unconfirmed_message(call.project, call.norm["last_message"])
     new_errs = [e for e in scope_errs if e not in res["errors"]]
     if new_errs:
         res["errors"] = list(res["errors"]) + new_errs

@@ -327,6 +327,25 @@ class TestFeasibilityArtifact(unittest.TestCase):
             )
             self.assertTrue(run_verify(PKG_ROOT, proj, checks=("evidence",), config=strict)["passed"])
 
+    def test_hedging_final_message_needs_an_unverified_line(self) -> None:
+        from principal_engineer.tools.verify import check_unconfirmed_message
+
+        note = "Goal: ship\nAssumptions: x\nRiskiest assumption: api\nStop condition: s\nSize: small\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._proj(Path(tmp), note)
+            for msg in (
+                "I could not confirm that navigator.gaze.getPoint() exists.",
+                "Done. The API is unverified.",
+                "Bunu doğrulayamadım.",
+            ):
+                self.assertTrue(check_unconfirmed_message(proj, msg), msg)
+            for msg in ("", "All 12 tests pass.", "Added add.py, ran it, output 3."):
+                self.assertEqual(check_unconfirmed_message(proj, msg), [], msg)
+            (proj / ".principal" / "plan" / "feasibility.md").write_text(note + "Unverified: none\n", encoding="utf-8")
+            self.assertEqual(check_unconfirmed_message(proj, "I could not confirm it."), [])
+        with tempfile.TemporaryDirectory() as tmp:  # no feasibility.md at all
+            self.assertTrue(check_unconfirmed_message(Path(tmp), "I could not verify the endpoint."))
+
     def test_unverified_none_or_absent_is_fine(self) -> None:
         strict = {"verify": {"feasibility_required": True}}
         base_note = "Goal: ship\nAssumptions: x\nRiskiest assumption: api\nStop condition: none works\nSize: small\n"
