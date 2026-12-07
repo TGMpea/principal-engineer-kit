@@ -12,6 +12,7 @@ description: Use before any non-trivial task to surface impossible work, risky a
    - Stop condition (what would make this impossible or not worth doing).
    - Rough size: `small`, `medium`, or `large`.
    - Save it (overwrite) to `.principal/plan/feasibility.md`, one `Label: text` line each: `Goal`, `Assumptions`, `Riskiest assumption`, `Stop condition`, `Size`. `principal verify` checks it.
+   - If the task needs an API, library or fact you could not confirm, add `Unverified: <what>` and ask the user; record their answer as `Decision: <answer>`. Stop is blocked until it exists.
 2. **Clarification rule:** Ask the user before coding whenever a high-risk or costly uncertainty could be resolved with one answer.
 3. **Spike first (medium/large):** Spend the first small slice of effort on the cheapest experiment testing the riskiest assumption. If it fails, stop and report instead of pushing forward.
 4. **Checkpoints (20% and 50%):** Post a three-line status (done, remaining, new risks) using step progress (or token budget where exposed). If remaining work exceeds the initial size, stop and ask.

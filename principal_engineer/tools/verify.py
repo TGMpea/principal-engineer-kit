@@ -207,6 +207,32 @@ def _check_feasibility(project_dir: Path, *, reason: str = "") -> list[str]:
     return errors
 
 
+def _feasibility_value(body: str, label: str) -> str:
+    m = re.search(rf"(?im)^[\s>*_-]*{re.escape(label)}\s*:\s*(.*)$", body)
+    return m.group(1).strip(" *_`") if m else ""
+
+
+def _check_unverified(project_dir: Path) -> list[str]:
+    """An `Unverified:` item in feasibility.md (API/library/fact the agent could not confirm) needs a `Decision:`.
+
+    The decision is the owner's answer or a reason to go on; without it the agent has to stop and ask.
+    """
+    note = project_dir / ".principal" / "plan" / "feasibility.md"
+    if not note.exists():
+        return []
+    body = note.read_text(encoding="utf-8", errors="replace")
+    unverified = _feasibility_value(body, "Unverified")
+    if not unverified or _PLACEHOLDER_FIELD_RE.match(unverified):
+        return []
+    decision = _feasibility_value(body, "Decision")
+    if decision and not _PLACEHOLDER_FIELD_RE.match(decision):
+        return []
+    return [
+        f"feasibility: Unverified ({unverified[:80]}) has no `Decision:` line; ask the owner whether to go on "
+        "(or stop), then record the answer as `Decision:` in .principal/plan/feasibility.md."
+    ]
+
+
 DEFAULT_CARD_MIN_FILES = 3
 
 
@@ -392,7 +418,7 @@ def run_verify(
 
     if "evidence" in selected:
         ev_errs = _check_evidence(proj)
-        feas = _check_feasibility(proj)
+        feas = _check_feasibility(proj) + _check_unverified(proj)
         per_check["evidence"] = ev_errs + feas
         errors.extend(ev_errs)
         if bool(((config or {}).get("verify") or {}).get("feasibility_required", False)):

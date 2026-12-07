@@ -312,3 +312,24 @@ class TestFeasibilityArtifact(unittest.TestCase):
             proj = self._proj(Path(tmp), full)
             res = run_verify(PKG_ROOT, proj, checks=("evidence",), config={"verify": {"feasibility_required": True}})
             self.assertTrue(res["passed"], msg=res["errors"])
+
+    def test_unverified_item_needs_a_decision(self) -> None:
+        strict = {"verify": {"feasibility_required": True}}
+        base_note = "Goal: ship\nAssumptions: x\nRiskiest assumption: api\nStop condition: none works\nSize: small\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._proj(Path(tmp), base_note + "Unverified: navigator.gaze.getPoint() exists\n")
+            res = run_verify(PKG_ROOT, proj, checks=("evidence",), config=strict)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("Unverified" in e and "Decision" in e for e in res["errors"]))
+            (proj / ".principal" / "plan" / "feasibility.md").write_text(
+                base_note + "Unverified: navigator.gaze.getPoint() exists\nDecision: owner said build it anyway\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(run_verify(PKG_ROOT, proj, checks=("evidence",), config=strict)["passed"])
+
+    def test_unverified_none_or_absent_is_fine(self) -> None:
+        strict = {"verify": {"feasibility_required": True}}
+        base_note = "Goal: ship\nAssumptions: x\nRiskiest assumption: api\nStop condition: none works\nSize: small\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = self._proj(Path(tmp), base_note + "Unverified: none\n")
+            self.assertTrue(run_verify(PKG_ROOT, proj, checks=("evidence",), config=strict)["passed"])
