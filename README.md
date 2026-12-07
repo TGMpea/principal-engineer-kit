@@ -2,7 +2,7 @@
 
 > Make AI coding agents work like a real engineer: remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Status:** `v0.2.2`. Windows, macOS and Linux. Python 3.10+, standard library only.
+**Status:** `v0.2.3`. Windows, macOS and Linux. Python 3.10+, standard library only.
 
 ## Why this exists
 
