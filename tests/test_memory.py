@@ -29,6 +29,18 @@ def _worker_write(db_path: str, idx: int) -> str:
     return res["id"]
 
 
+class TestMemoryQueryFallback(unittest.TestCase):
+    def test_extra_query_word_still_finds_the_item(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MemoryStore(Path(tmp) / "memory.db")
+            store.add("Deployment setup", "Deploy with `make ship`. Port is 8081. No Docker.",
+                      category="setup_fact", project="app")
+            for query in ("deploy script", "deployment deploy target shipping", "make ship"):
+                hits = store.search(query, project="app", category="setup_fact")
+                self.assertEqual(len(hits), 1, msg=query)
+            self.assertEqual(store.search("kubernetes helm", project="app"), [])
+
+
 class TestMemoryEngine(unittest.TestCase):
     """Verify memory store behavior, concurrency, retention, and MCP stdio protocol."""
 
@@ -55,7 +67,7 @@ class TestMemoryEngine(unittest.TestCase):
 
             # Superseded item is hidden from default search.
             v2_hits = store.search("v2 endpoint", project="app")
-            self.assertEqual(v2_hits, [])
+            self.assertNotIn(first["id"], [h["id"] for h in v2_hits])
 
             # Simulated missing-FTS5 LIKE fallback works identically on the same DB.
             fallback_store = MemoryStore(db_path, force_no_fts5=True)

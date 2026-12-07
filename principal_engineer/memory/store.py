@@ -413,6 +413,10 @@ class MemoryStore:
                         f"LIMIT ?"
                     )
                     rows = con.execute(sql, [*params, fts_q, capped_limit]).fetchall()
+                    if not rows and " " in fts_q:
+                        # An agent query with one extra word ("deploy script") matches nothing under AND;
+                        # fall back to OR so bm25 still ranks the items that share most terms.
+                        rows = con.execute(sql, [*params, fts_q.replace('" "', '" OR "'), capped_limit]).fetchall()
 
             if clean_query and not rows:
                 like_val = f"%{clean_query.lower()}%"

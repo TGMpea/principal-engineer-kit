@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- Memory search: a query with one word the stored item does not contain (for example `deploy script` against "Deploy with `make ship`...") returned nothing, so an agent in a new chat did not find a saved setup fact. Search now retries with OR terms (still ranked by bm25) when the AND query finds nothing. Found in a live Codex run.
+
 ## [0.2.2] - 2026-12-07
 
 ### Fixed
