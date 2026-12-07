@@ -248,6 +248,7 @@ class ClaudeCodeAdapter(BaseAdapter):
         project_dir: Path,
         scope: str,
         env: Mapping[str, str] | None = None,
+        data_dir: Path | None = None,
     ) -> InstallPlan:
         cfg_dir, rules_file, mcp_file = self._base_dirs(home_dir, project_dir, scope, env)
         plan = InstallPlan(agent=self.name)

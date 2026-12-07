@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- Codex hooks call a stable launcher (`<data_dir>/bin/codex-hook.cmd` or `codex-hook.sh`) that holds the interpreter path, so `principal update` after a venv move or Python upgrade no longer changes the hook command and Codex does not ask for hook trust again (D018). Upgrading from 0.2.4 changes the command once: trust the hooks in Codex `/hooks` one more time.
+
 ## [0.2.4] - 2026-12-07
 
 ### Added

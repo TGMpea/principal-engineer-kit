@@ -40,7 +40,9 @@ class TestCodexHooks(unittest.TestCase):
             self.assertEqual(len(stops), 2)
             ours = [g for g in stops if g.get("_managed_by") == "principal-engineer"]
             self.assertEqual(len(ours), 1)
-            self.assertIn("--agent codex --event stop", ours[0]["hooks"][0]["command"])
+            command = ours[0]["hooks"][0]["command"]
+            self.assertIn("codex-hook", command)  # stable launcher (D018)
+            self.assertTrue(command.endswith(" stop"))
             self.assertIn("SessionStart", data["hooks"])
             self.assertIn("PostToolUse", data["hooks"])  # edits are counted from tool calls
             inst.install(config=_codex_only("global"))  # idempotent
@@ -68,7 +70,8 @@ class TestCodexTrustWarning(unittest.TestCase):
             inst2 = Installer(REPO, data_dir=inst.data_dir, home_dir=inst.home_dir,
                               project_dir=inst.project_dir, env={}, python_exe="/other/python")
             moved = inst2.install(config=_codex_only("project"), scope="project")
-            self.assertTrue(any("/hooks" in n for n in moved["notes"]))
+            # D018: a new interpreter only rewrites the launcher; the trusted hook command stays the same.
+            self.assertFalse(any("/hooks" in n for n in moved["notes"]))
 
     def test_trust_notice_follows_hooks_log(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -122,6 +122,44 @@ def build_bash_hook_command(python_exe: str, agent: str, event: str, data_dir: P
     return " ".join(_arg(p) for p in parts)
 
 
+def codex_launcher_path(data_dir: Path) -> Path:
+    """Launcher script that Codex hooks call; its path depends only on the data dir (D018)."""
+    name = "codex-hook.cmd" if os.name == "nt" else "codex-hook.sh"
+    return Path(data_dir) / "bin" / name
+
+
+def render_codex_launcher(python_exe: str, data_dir: Path) -> str:
+    """Launcher text: the only place that names the interpreter, so updates change this file, not hooks.json."""
+    parts = [python_exe, *module_launch_args(HOOK_MODULE)]
+    if os.name == "nt":
+
+        def _q(value: str) -> str:
+            return '"' + value.replace("%", "%%") + '"'
+
+        cmd = " ".join(_q(p) for p in parts)
+        return (
+            "@echo off\n"
+            "chcp 65001 >nul\n"
+            f"{cmd} --agent codex --event %1 --data-dir {_q(str(data_dir))}\n"
+            "exit /b %ERRORLEVEL%\n"
+        )
+    cmd = " ".join(shlex.quote(p) for p in parts)
+    return (
+        "#!/bin/sh\n"
+        f'exec {cmd} --agent codex --event "$1" --data-dir {shlex.quote(str(data_dir))}\n'
+    )
+
+
+def build_codex_launcher_command(data_dir: Path, event: str) -> str:
+    """hooks.json command for Codex: stable across interpreter moves (Codex trust is tied to this text)."""
+    path = str(codex_launcher_path(data_dir))
+    if os.name == "nt":
+        # Codex runs Windows hook commands through PowerShell: `&` calls a quoted path,
+        # single quotes stop `$` expansion.
+        return "& '" + path.replace("'", "''") + "' " + event
+    return f"sh {shlex.quote(path)} {event}"
+
+
 def mcp_args(module: str, data_dir: Path) -> list[str]:
     """Arguments for launching an MCP server module with `python_exe`."""
     return [*module_launch_args(module), "--data-dir", str(data_dir)]
@@ -235,6 +273,7 @@ class BaseAdapter(ABC):
         project_dir: Path,
         scope: str,
         env: Mapping[str, str] | None = None,
+        data_dir: Path | None = None,
     ) -> InstallPlan:
         """Produce pure uninstall operations without touching disk."""
 

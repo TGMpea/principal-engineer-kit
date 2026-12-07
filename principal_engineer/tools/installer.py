@@ -507,6 +507,7 @@ class Installer:
                 project_dir=self.project_dir,
                 scope=effective_scope,
                 env=self.env,
+                data_dir=self.data_dir,
             )
 
             for cmd_op in plan.command_ops:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 from pathlib import Path
 from typing import Mapping
@@ -16,8 +15,10 @@ from principal_engineer.adapters.base import (
     InstallPlan,
     MEMORY_MCP_MODULE,
     RESEARCH_MCP_MODULE,
-    build_hook_command,
+    build_codex_launcher_command,
+    codex_launcher_path,
     mcp_args,
+    render_codex_launcher,
     render_rules,
     render_skill_content,
     selected_skill_dirs,
@@ -28,12 +29,9 @@ def _toml_string(val: str) -> str:
     return json.dumps(val)
 
 
-def _codex_hook_command(python_exe: str, event: str, data_dir: Path) -> str:
-    """Hook command for Codex; Windows PowerShell needs `&` before a quoted executable."""
-    cmd = build_hook_command(python_exe, "codex", event, data_dir)
-    if os.name == "nt" and cmd.startswith('"'):
-        return "& " + cmd
-    return cmd
+def _codex_hook_command(event: str, data_dir: Path) -> str:
+    """Hook command for Codex: calls the stable launcher in the data dir (D018)."""
+    return build_codex_launcher_command(data_dir, event)
 
 
 class CodexAdapter(BaseAdapter):
@@ -181,7 +179,7 @@ class CodexAdapter(BaseAdapter):
                     "hooks": [
                         {
                             "type": "command",
-                            "command": _codex_hook_command(python_exe, name, data_dir),
+                            "command": _codex_hook_command(name, data_dir),
                             "timeout": 30,
                         }
                     ],
@@ -189,6 +187,14 @@ class CodexAdapter(BaseAdapter):
             ]
             for ev, name in hook_events.items()
         }
+        plan.file_ops.append(
+            FileOperation(
+                path=codex_launcher_path(data_dir),
+                kind="copy_file",
+                content=render_codex_launcher(python_exe, data_dir),
+                description="Write the Codex hook launcher (holds the interpreter path, keeps hooks.json stable)",
+            )
+        )
         plan.file_ops.append(
             FileOperation(
                 path=cfg_dir / "hooks.json",
@@ -211,6 +217,7 @@ class CodexAdapter(BaseAdapter):
         project_dir: Path,
         scope: str,
         env: Mapping[str, str] | None = None,
+        data_dir: Path | None = None,
     ) -> InstallPlan:
         cfg_dir, rules_file, skills_root = self._base_dirs(home_dir, project_dir, scope, env)
         plan = InstallPlan(agent=self.name)
@@ -229,6 +236,14 @@ class CodexAdapter(BaseAdapter):
                     path=skills_root / skill_name / "SKILL.md",
                     kind="remove_file",
                     description=f"Remove Codex skill {skill_name}",
+                )
+            )
+        if data_dir is not None:
+            plan.file_ops.append(
+                FileOperation(
+                    path=codex_launcher_path(data_dir),
+                    kind="remove_file",
+                    description="Remove the Codex hook launcher",
                 )
             )
         plan.file_ops.append(

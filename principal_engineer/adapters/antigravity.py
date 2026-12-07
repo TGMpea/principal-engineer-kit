@@ -227,6 +227,7 @@ class AntigravityAdapter(BaseAdapter):
         project_dir: Path,
         scope: str,
         env: Mapping[str, str] | None = None,
+        data_dir: Path | None = None,
     ) -> InstallPlan:
         plugin_root = self._plugin_root(home_dir, project_dir, scope, env)
         plan = InstallPlan(agent=self.name)
