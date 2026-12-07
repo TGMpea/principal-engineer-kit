@@ -47,6 +47,22 @@ class TestUiPatterns(unittest.TestCase):
     def test_principal_ignore_suppresses(self) -> None:
         self.assertEqual(_scan("a.html", f"<p>a {EM} b</p> <!-- principal-ignore -->\n"), [])
 
+    def test_native_select_datalist_and_date_input_flagged(self) -> None:
+        for text in ('<select name="a">\n', '<datalist id="x">\n', '<input type="date">\n', "<input type=color>\n"):
+            found = [f for f in _scan("a.html", text) if "browser-default control" in f]
+            self.assertEqual(len(found), 1, text)
+
+    def test_text_input_component_and_css_not_flagged(self) -> None:
+        for name, text in (
+            ("a.html", '<input type="text">\n'),
+            ("a.tsx", "<Select options={o} />\n"),
+            ("a.css", "select { color: red }\n"),
+        ):
+            self.assertEqual([f for f in _scan(name, text) if "browser-default" in f], [], text)
+
+    def test_principal_ignore_suppresses_native_control(self) -> None:
+        self.assertEqual(_scan("a.html", "<select></select> <!-- principal-ignore -->\n"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

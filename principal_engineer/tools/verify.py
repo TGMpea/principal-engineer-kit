@@ -306,6 +306,12 @@ _PURPLE_WORD_RE = re.compile(r"\b(?:purple|violet|indigo|fuchsia|magenta|orchid|
 _HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 _HSL_RE = re.compile(r"hsla?\(\s*(\d{1,3}(?:\.\d+)?)(?:deg)?[\s,]+(\d{1,3})%", re.IGNORECASE)
 _GRADIENT_WINDOW = 4
+UI_MARKUP_EXTENSIONS = frozenset({".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte", ".astro"})
+_NATIVE_TAG_RE = re.compile(r"<(select|datalist)\b")
+_NATIVE_INPUT_RE = re.compile(
+    r"<input\b[^>]*?\btype\s*=\s*[\"']?(date|datetime-local|month|week|time|color|range|file)\b",
+    re.IGNORECASE,
+)
 
 
 def _is_purple_hex(token: str) -> bool:
@@ -360,9 +366,20 @@ def _gradient_text(indexed_lines: list[tuple[int, str]], pos: int) -> str:
 
 def _scan_ui_lines(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
     findings: list[str] = []
+    markup = Path(file_label).suffix.lower() in UI_MARKUP_EXTENSIONS
     for pos, (line_no, line) in enumerate(indexed_lines):
         if _IGNORE_RE.search(line):
             continue
+        if markup:
+            for m in _NATIVE_TAG_RE.finditer(line):
+                findings.append(
+                    f"patterns: {file_label}:{line_no} (browser-default control {m.group(1)}, use a custom component)"
+                )
+            for m in _NATIVE_INPUT_RE.finditer(line):
+                findings.append(
+                    f"patterns: {file_label}:{line_no} "
+                    f"(browser-default control input type={m.group(1).lower()}, use a custom component)"
+                )
         if _EM_DASH_RE.search(line):
             findings.append(f"patterns: {file_label}:{line_no} (em dash in UI file, use . , : or -)")
         if _SPARKLE_RE.search(line):

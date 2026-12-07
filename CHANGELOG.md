@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `verify patterns` warns on browser-default form controls in UI markup (HTML, JSX/TSX, Vue, Svelte, Astro): `<select>`, `<datalist>` and `<input type=date|datetime-local|month|week|time|color|range|file>`. Components such as `<Select>` and CSS files are not flagged; a `principal-ignore` comment suppresses a line (for example a hidden native select kept for accessibility).
+
 ### Changed
 - Codex hooks call a stable launcher (`<data_dir>/bin/codex-hook.cmd` or `codex-hook.sh`) that holds the interpreter path, so `principal update` after a venv move or Python upgrade no longer changes the hook command and Codex does not ask for hook trust again (D018). Upgrading from 0.2.4 changes the command once: trust the hooks in Codex `/hooks` one more time.
 
