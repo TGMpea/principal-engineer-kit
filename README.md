@@ -2,13 +2,14 @@
 
 > Make AI coding agents work like a real engineer: remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Status:** `v0.2.3`. Windows, macOS and Linux. Python 3.10+, standard library only.
+**Status:** `v0.2.4`. Windows, macOS and Linux. Python 3.10+, standard library only.
 
 ## Why this exists
 
 - **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store (`~/.principal/memory.db`) shared across all installed agents, with only a tiny core loaded at startup.
 - **Keep context cheap:** Plans split into small task cards plus one overwritten handoff note; hooks and scripts handle saving, repo mapping, and log trimming at near-zero LLM token cost.
 - **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks. It checks that the evidence a task card cites exists (files, and commands the agent actually ran), that `feasibility.md` holds real values, and that a session editing three or more files has a task card. An API or fact the agent could not confirm goes into `feasibility.md` as `Unverified:`, and Stop stays blocked until a `Decision:` line records your answer. A final message that admits something went unconfirmed without such a line is blocked too.
+- **Less generic UI:** a `ui-design` skill bans em dashes, purple gradients and four-point-star "AI" icons, asks for page margins, buttons kept with their content, and custom selects and lists instead of browser defaults. `principal verify` also warns on em dashes, purple gradients and sparkle icons in HTML/CSS/JSX/Vue/Svelte diffs (`# principal-ignore` style comments suppress a line).
 - **Small tasks stay light:** about one file with nothing unconfirmed needs no card, handoff or memory call.
 - **Local-first & offline:** Memory, planning, repo mapping, verification, and the local control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
 
@@ -94,6 +95,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 
 - Cost: the checks and the extra steps are not free. On one short Codex task (3 runs per mode, a pilot) the agent with principal took about 2.5x the wall time (56 s vs 22 s) and 1.7x the tokens (97k vs 59k) of the same agent without it; both passed. On a longer task one run was about 4x tokens. The gain is process (it checks, asks, remembers), not speed.
 - Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
+- The UI rules are mostly advisory: only em dashes, purple gradients and sparkle icons are scanned (warn-only by default). Margins, button placement and custom controls are not checked by code, and the skill has no measured compliance rate yet.
 - Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). The `Unverified` check went from 0 of 3 to 3 of 3 on a 3-run pilot. Honest reporting and the "impossible task" stops were already passing without the skills, so those show no gain. Codex has no measured rate. Antigravity had a small hand-run pilot on the memory scenario only (3 valid runs, correct project each time, one of them without the MCP tool connecting), which is too few runs to call a rate.
 - Stop blocking was seen live on Claude Code, Codex and Antigravity. Codex hooks stay inactive until you trust them once (`/hooks` in the TUI), and the trust hash changes when the hook command changes (for example after `principal update`). Antigravity does not send a "stop hook active" flag, so blocking is capped (`verify.max_consecutive_blocks`, default 3) to avoid a loop. The git pre-commit hook is the agent-independent backstop.
 - Shell commands are not counted as file edits: the "three edited files need a task card" rule only sees edits made through the agent's file tools.

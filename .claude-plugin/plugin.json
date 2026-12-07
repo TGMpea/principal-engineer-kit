@@ -1,6 +1,6 @@
 {
   "name": "principal-engineer",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Shared cross-session memory, plan persistence, feasibility gate and a verify check that blocks unverified 'done' claims.",
   "author": {
     "name": "ThFallen"

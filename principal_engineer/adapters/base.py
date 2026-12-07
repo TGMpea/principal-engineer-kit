@@ -165,6 +165,7 @@ SKILL_FEATURE_MAP: dict[str, tuple[str, str]] = {
     "discipline": ("principal-discipline", "discipline"),
     "feasibility-gate": ("principal-feasibility-gate", "feasibility-gate"),
     "research": ("principal-research", "research"),
+    "ui-design": ("principal-ui-design", "ui-design"),
 }
 
 ALL_SKILL_NAMES: tuple[str, ...] = tuple(name for name, _folder in SKILL_FEATURE_MAP.values())

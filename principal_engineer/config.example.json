@@ -9,7 +9,8 @@
         "memory",
         "plan-persistence",
         "discipline",
-        "feasibility-gate"
+        "feasibility-gate",
+        "ui-design"
       ]
     },
     "codex": {
@@ -18,7 +19,8 @@
         "memory",
         "plan-persistence",
         "discipline",
-        "feasibility-gate"
+        "feasibility-gate",
+        "ui-design"
       ]
     },
     "antigravity": {
@@ -27,7 +29,8 @@
         "memory",
         "plan-persistence",
         "discipline",
-        "feasibility-gate"
+        "feasibility-gate",
+        "ui-design"
       ]
     }
   },

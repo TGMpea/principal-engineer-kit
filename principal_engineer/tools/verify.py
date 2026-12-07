@@ -23,7 +23,7 @@ _NEXT_HEADING_RE = re.compile(r"(?m)^##\s+")
 _PLACEHOLDER_EVIDENCE_RE = re.compile(
     r"(?i)^(?:\s*[-*]?\s*)?(?:pending\b|not started\b|tbd\b|todo\b|none\b|n/a\b)"
 )
-_IGNORE_RE = re.compile(r"(?:#|//)\s*principal-ignore\b")
+_IGNORE_RE = re.compile(r"(?:#|//|/\*|<!--)\s*principal-ignore\b")
 
 FORBIDDEN_LINE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("leftover TODO/FIXME", re.compile(r"(?:#|//|/\*|--)\s*(?:TODO|FIXME)\b")),  # principal-ignore
@@ -294,8 +294,91 @@ def check_session_scope(
     return errors
 
 
+# UI checks (ui-design skill): only for UI files; warn-only like every other pattern.
+UI_EXTENSIONS = frozenset(
+    {".html", ".htm", ".css", ".scss", ".sass", ".less", ".jsx", ".tsx", ".vue", ".svelte", ".astro"}
+)
+_EM_DASH_RE = re.compile("\u2014|&mdash;|&#8212;|&#x2014;", re.IGNORECASE)
+_SPARKLE_RE = re.compile("[\u2726\u2727\u2728]|\\b(?:sparkles?|auto[-_]?awesome)\\b", re.IGNORECASE)
+_GRADIENT_RE = re.compile(r"gradient\s*\(", re.IGNORECASE)
+_TW_GRADIENT_RE = re.compile(r"\b(?:from|via|to)-(?:purple|violet|indigo|fuchsia)-\d{2,3}\b", re.IGNORECASE)
+_PURPLE_WORD_RE = re.compile(r"\b(?:purple|violet|indigo|fuchsia|magenta|orchid|plum)\b", re.IGNORECASE)
+_HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+_HSL_RE = re.compile(r"hsla?\(\s*(\d{1,3}(?:\.\d+)?)(?:deg)?[\s,]+(\d{1,3})%", re.IGNORECASE)
+_GRADIENT_WINDOW = 4
+
+
+def _is_purple_hex(token: str) -> bool:
+    h = token.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi - lo < 0.15 or hi < 0.25:  # grey, near-black or near-white
+        return False
+    if hi == r:
+        hue = (60 * ((g - b) / (hi - lo))) % 360
+    elif hi == g:
+        hue = 60 * ((b - r) / (hi - lo)) + 120
+    else:
+        hue = 60 * ((r - g) / (hi - lo)) + 240
+    return 245 <= hue <= 320
+
+
+def _line_has_purple(text: str) -> bool:
+    if _PURPLE_WORD_RE.search(text) or _TW_GRADIENT_RE.search(text):
+        return True
+    if any(_is_purple_hex(m.group(0)) for m in _HEX_RE.finditer(text)):
+        return True
+    return any(
+        245 <= float(m.group(1)) <= 320 and int(m.group(2)) >= 15 for m in _HSL_RE.finditer(text)
+    )
+
+
+def _gradient_text(indexed_lines: list[tuple[int, str]], pos: int) -> str:
+    """Text of the gradient call that opens on line `pos`, up to its closing paren."""
+    out: list[str] = []
+    depth = 0
+    started = False
+    for _n, text in indexed_lines[pos : pos + _GRADIENT_WINDOW]:
+        chunk = text
+        if not started:
+            m = _GRADIENT_RE.search(text)
+            chunk = text[m.start() :] if m else text
+            started = True
+        for idx, ch in enumerate(chunk):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth <= 0:
+                    out.append(chunk[: idx + 1])
+                    return " ".join(out)
+        out.append(chunk)
+    return " ".join(out)
+
+
+def _scan_ui_lines(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
+    findings: list[str] = []
+    for pos, (line_no, line) in enumerate(indexed_lines):
+        if _IGNORE_RE.search(line):
+            continue
+        if _EM_DASH_RE.search(line):
+            findings.append(f"patterns: {file_label}:{line_no} (em dash in UI file, use . , : or -)")
+        if _SPARKLE_RE.search(line):
+            findings.append(f"patterns: {file_label}:{line_no} (sparkle/four-point star icon)")
+        if _TW_GRADIENT_RE.search(line):
+            findings.append(f"patterns: {file_label}:{line_no} (purple gradient)")
+        elif _GRADIENT_RE.search(line):
+            if _line_has_purple(_gradient_text(indexed_lines, pos)):
+                findings.append(f"patterns: {file_label}:{line_no} (purple gradient)")
+    return findings
+
+
 def _scan_lines_for_patterns(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
     findings: list[str] = []
+    if Path(file_label).suffix.lower() in UI_EXTENSIONS:
+        findings.extend(_scan_ui_lines(file_label, indexed_lines))
     prev_line = ""
     for line_no, line in indexed_lines:
         if _IGNORE_RE.search(line):

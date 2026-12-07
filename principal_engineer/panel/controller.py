@@ -19,6 +19,7 @@ FEATURE_LIST: tuple[str, ...] = (
     "discipline",
     "feasibility-gate",
     "research",
+    "ui-design",
 )
 
 STRICTNESS_OPTIONS: tuple[str, ...] = ("occasionally", "usually", "always")

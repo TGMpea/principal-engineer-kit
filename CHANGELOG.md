@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-07
+
+### Added
+- `ui-design` skill (`principal-ui-design`, on by default in `config.example.json`): no em dashes, no purple gradients, no four-point-star/sparkle icons, page margins, buttons kept with their content, custom selects/lists/controls instead of browser defaults.
+- `verify patterns` scans HTML, CSS/SCSS, JSX/TSX, Vue, Svelte and Astro diffs for em dashes, purple gradients (hex, hsl, named colors, Tailwind) and sparkle icons. Warn-only unless `verify.patterns_block_stop` is true; suppress a line with a `principal-ignore` comment (`<!-- -->` and `/* */` work too).
+
 ## [0.2.3] - 2026-12-07
 
 ### Fixed
