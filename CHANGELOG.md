@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - `feasibility.md` may carry `Unverified: <what>`; Stop is blocked until a `Decision:` line records the owner's answer.
+- Stop hook reads the agent's final message (`last_assistant_message`, present in Claude Code and Codex Stop payloads). If it says something could not be confirmed and `feasibility.md` has no `Unverified:` line, Stop is blocked until one is added (`Unverified: none` also satisfies it). Heuristic phrase match; turn off with `verify.unconfirmed_message_block: false`.
 - Evals: `run_evals.py usage <folder>` reads a Codex session's time and tokens, summaries show a with/without time ratio, and two new scenarios (`small-task-no-ceremony`, `unverified-api-decision`). On Claude Code the second one passes 0/3 with and without the rules: the agent says it could not confirm the API but writes no `Unverified:` line for a one-function task.
 
 ## [0.2.1] - 2026-12-07
