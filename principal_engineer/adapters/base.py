@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -124,6 +125,26 @@ def build_bash_hook_command(python_exe: str, agent: str, event: str, data_dir: P
 def mcp_args(module: str, data_dir: Path) -> list[str]:
     """Arguments for launching an MCP server module with `python_exe`."""
     return [*module_launch_args(module), "--data-dir", str(data_dir)]
+
+
+CLI_MODULE = "principal_engineer.tools.cli"
+CLI_NOTE_PLACEHOLDER = "{{PRINCIPAL_CLI_NOTE}}"
+
+
+def render_rules(text: str, python_exe: str | None = None, *, on_path: bool | None = None) -> str:
+    """Fill the `{{PRINCIPAL_CLI_NOTE}}` line of the bootstrap rules.
+
+    The rules tell the agent to run `principal ...`, but the console script is only on PATH after
+    `pip`/`pipx install`. When it is not, the line carries a command that works anywhere; otherwise
+    (or when `python_exe` is unknown) the line is dropped so the rules stay as short as before.
+    """
+    if on_path is None:
+        on_path = shutil.which("principal") is not None
+    note = ""
+    if python_exe and not on_path:
+        launch = " ".join(quote_cmd_arg(a) for a in module_launch_args(CLI_MODULE))
+        note = f"- `principal` is not on PATH here: run it as `{quote_cmd_arg(python_exe)} {launch} <args>`.\n"
+    return text.replace(CLI_NOTE_PLACEHOLDER + "\n", note).replace(CLI_NOTE_PLACEHOLDER, note.rstrip("\n"))
 
 
 STRICTNESS_RULES: dict[str, str] = {

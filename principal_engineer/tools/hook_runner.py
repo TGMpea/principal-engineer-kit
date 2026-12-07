@@ -286,8 +286,10 @@ def _on_session_start(call: _HookCall) -> HookResult:
         _reset_session_edits(call.data_dir, call.project)  # new session, new scope
     parts = ["[Principal Engineer] Session context loaded."]
     if call.with_rules:
+        from principal_engineer.adapters.base import render_rules
+
         rules_path = _PACKAGE_ROOT / "features" / "core-bootstrap" / "AGENTS.snippet.md"
-        parts.append(rules_path.read_text(encoding="utf-8").strip())
+        parts.append(render_rules(rules_path.read_text(encoding="utf-8"), sys.executable).strip())
     core_text = call.core.show_core(call.slug)
     if core_text and core_text != "(Core memory is empty.)":
         parts.append(core_text)

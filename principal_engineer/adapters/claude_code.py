@@ -18,6 +18,7 @@ from principal_engineer.adapters.base import (
     RESEARCH_MCP_MODULE,
     build_bash_hook_command,
     mcp_args,
+    render_rules,
     render_skill_content,
     selected_skill_dirs,
 )
@@ -95,6 +96,7 @@ class ClaudeCodeAdapter(BaseAdapter):
         snippet_text = (
             repo_root / "features" / "core-bootstrap" / "AGENTS.snippet.md"
         ).read_text(encoding="utf-8")
+        snippet_text = render_rules(snippet_text, python_exe)
 
         plan = InstallPlan(agent=self.name)
         plan.file_ops.append(
