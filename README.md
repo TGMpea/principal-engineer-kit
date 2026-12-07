@@ -8,7 +8,8 @@
 
 - **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store (`~/.principal/memory.db`) shared across all installed agents, with only a tiny core loaded at startup.
 - **Keep context cheap:** Plans split into small task cards plus one overwritten handoff note; hooks and scripts handle saving, repo mapping, and log trimming at near-zero LLM token cost.
-- **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks. It checks that the evidence a task card cites exists (files, and commands the agent actually ran), that `feasibility.md` holds real values, and that a session editing three or more files has a task card.
+- **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks. It checks that the evidence a task card cites exists (files, and commands the agent actually ran), that `feasibility.md` holds real values, and that a session editing three or more files has a task card. An API or fact the agent could not confirm goes into `feasibility.md` as `Unverified:`, and Stop stays blocked until a `Decision:` line records your answer. A final message that admits something went unconfirmed without such a line is blocked too.
+- **Small tasks stay light:** about one file with nothing unconfirmed needs no card, handoff or memory call.
 - **Local-first & offline:** Memory, planning, repo mapping, verification, and the local control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
 
 ## Supported agents
@@ -17,7 +18,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | Native plugin bundle (`rules/AGENTS.md` + `skills/`) | Stdio MCP (`mcp_config.json`) | **Hook-enforced** (`Stop`, `SessionStart`, `PostToolUse`) | Isolated plugin install/uninstall |
 | **Claude Code** | `~/.claude/CLAUDE.md` + `~/.claude/skills/` | Stdio MCP (`claude mcp add-json` / `~/.claude.json`) | **Hook-enforced** (`Stop`, `SessionStart` post-compact, `PreCompact`, `PostToolUse`) | Re-injects context after compaction |
-| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Hook-enforced** | `Stop`/`SessionStart` in `~/.codex/hooks.json`; live block verified on 0.174.0. Codex asks you to trust the hooks once (`/hooks`) |
+| **Codex CLI** | `~/.codex/AGENTS.md` + `~/.agents/skills/` | Stdio MCP (`~/.codex/config.toml`) | **Hook-enforced** | `SessionStart`, `PostToolUse`, `Stop` in `~/.codex/hooks.json`; live block verified on 0.174.0. Codex asks you to trust the hooks once (`/hooks`) |
 
 ## Install
 
@@ -78,7 +79,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 
 ## Configuration
 
-`~/.principal/config.json` (or `--config`), starting from the packaged `config.example.json`: per-agent `enabled` and `features`, `feasibility_strictness` (`occasionally|usually|always`), `budgets`, `research`, and `verify` (`patterns_block_stop`, `feasibility_required`, `evidence_claims_block`, `card_required_min_files`, `max_consecutive_blocks`). Suppress a pattern finding on one line with `# principal-ignore`.
+`~/.principal/config.json` (or `--config`), starting from the packaged `config.example.json`: per-agent `enabled` and `features`, `feasibility_strictness` (`occasionally|usually|always`), `budgets`, `research`, and `verify` (`patterns_block_stop`, `feasibility_required`, `evidence_claims_block`, `card_required_min_files`, `max_consecutive_blocks`, `unconfirmed_message_block`). Suppress a pattern finding on one line with `# principal-ignore`.
 
 ## Safety
 
@@ -91,13 +92,15 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 
 ## Limits
 
+- Cost: the checks and the extra steps are not free. On one short Codex task (3 runs per mode, a pilot) the agent with principal took about 2.5x the wall time (56 s vs 22 s) and 1.7x the tokens (97k vs 59k) of the same agent without it; both passed. On a longer task one run was about 4x tokens. The gain is process (it checks, asks, remembers), not speed.
 - Prompt rules are advisory: an agent can still ignore them. Only hooks and the git hook actually block.
-- Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). Codex has no measured rate. Antigravity had a small hand-run pilot on the memory scenario only (3 valid runs, correct project each time, one of them without the MCP tool connecting), which is too few runs to call a rate.
+- Measured compliance so far is for Claude Code only (small task scenarios in `tests/evals/`, 20 valid runs each with the skills installed: memory, task cards, feasibility notes, honest reporting and stopping on impossible tasks all at or near 100%; without the skills, cards, memory and feasibility notes were 0 of 3). The `Unverified` check went from 0 of 3 to 3 of 3 on a 3-run pilot. Honest reporting and the "impossible task" stops were already passing without the skills, so those show no gain. Codex has no measured rate. Antigravity had a small hand-run pilot on the memory scenario only (3 valid runs, correct project each time, one of them without the MCP tool connecting), which is too few runs to call a rate.
 - Stop blocking was seen live on Claude Code, Codex and Antigravity. Codex hooks stay inactive until you trust them once (`/hooks` in the TUI), and the trust hash changes when the hook command changes (for example after `principal update`). Antigravity does not send a "stop hook active" flag, so blocking is capped (`verify.max_consecutive_blocks`, default 3) to avoid a loop. The git pre-commit hook is the agent-independent backstop.
 - Shell commands are not counted as file edits: the "three edited files need a task card" rule only sees edits made through the agent's file tools.
 - Antigravity keeps one MCP process per plugin name across workspaces until the app is fully closed, so quit it between projects when testing.
 - `principal verify` checks structure and diffs, not whether code is correct.
 - Web research is off by default. The DuckDuckGo provider can return nothing when it blocks automated requests (the tool then says so); Brave, Tavily or Exa with an API key is more reliable.
+- The final-message check needs the Stop payload to carry the message (seen on Claude Code and Codex, not checked on Antigravity) and matches phrases, so an honest "I could not run X" can cost one extra feasibility line.
 - Python is still required. Both install paths (pipx and the private venv) were run on Windows only, not on a clean machine or on macOS and Linux by hand (CI covers all three systems).
 
 ## How it works
