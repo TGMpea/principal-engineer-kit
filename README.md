@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo-dark.png" width="140" alt="Principal Engineer logo"></p>
+
 # Principal Engineer
 
 > Make AI coding agents work like a real engineer: remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
