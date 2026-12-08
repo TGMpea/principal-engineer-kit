@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-08
+
 ### Fixed
 - A failed install (for example a settings.json that is not valid JSON) now still saves the manifest, so the files written before the failure stay recorded; an existing backup is never overwritten (a second one is written next to it).
 - Drift is measured on the parts principal owns (its marked blocks and JSON entries), so your own edits elsewhere in CLAUDE.md, AGENTS.md, settings.json or config.toml no longer show as drift or fail `verify integrity`. Manifests from 0.2.7 and earlier are upgraded by the next `principal update`.

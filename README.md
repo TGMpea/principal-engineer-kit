@@ -2,7 +2,7 @@
 
 > Make AI coding agents work like a real engineer: remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Status:** `v0.2.7`. Windows, macOS and Linux. Python 3.10+, standard library only.
+**Status:** `v0.2.8`. Windows, macOS and Linux. Python 3.10+, standard library only.
 
 **In short:** run one install line (below), then use Claude Code, Codex or Antigravity as usual. The agent now writes a short plan before big tasks, stops and asks when something cannot be confirmed, remembers project facts between chats, and is blocked from saying "done" without evidence. Codex users trust the hooks once with `/hooks`.
 
