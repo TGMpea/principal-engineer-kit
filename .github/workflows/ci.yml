@@ -33,7 +33,17 @@ jobs:
       - name: Verify Python and SQLite FTS5
         run: python -c "import sys, sqlite3; print(sys.version); con=sqlite3.connect(':memory:'); con.execute('CREATE VIRTUAL TABLE t USING fts5(x)'); print('FTS5_OK')"
       - name: Run test suite
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          # Log viewing needs a sign-in, so a failure also writes its test names into one annotation.
+          if python -m unittest discover -s tests -v > test-output.txt 2>&1; then
+            tail -n 5 test-output.txt
+          else
+            tail -n 120 test-output.txt
+            summary=$(grep -E "^(FAIL|ERROR):|^[A-Za-z.]*(Error|Exception)[:(]|^AssertionError" test-output.txt | head -25 | paste -sd '|' -)
+            echo "::error title=Failing tests::${summary}"
+            exit 1
+          fi
       - name: Install smoke test (bootstrap, project install, uninstall)
         run: python scripts/smoke_install.py
 
