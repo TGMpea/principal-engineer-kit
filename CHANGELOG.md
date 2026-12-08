@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-08
+
+Includes everything in 0.2.5, which was built but never published to PyPI. Codex users upgrading from 0.2.4 or earlier trust the hooks in `/hooks` once more (the hook command changed).
+
 ### Fixed
 - Windows Codex hook command: curly apostrophes (U+2018..U+201B) in the data dir path are doubled like `'`, because PowerShell treats them as quote marks; the launcher now runs through `cmd.exe /d /c`, so a cmd AutoRun (conda, clink) no longer runs on every hook and cannot corrupt hook output. This changes the hook command once: trust the hooks in Codex `/hooks` again after upgrading.
 - The `.cmd` launcher turns off delayed expansion (`!` in a path no longer breaks when it is on in the registry) and restores the console code page it changed to 65001.
