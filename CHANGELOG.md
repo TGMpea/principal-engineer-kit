@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `principal uninstall` without `--scope` stops and asks for `--scope global`, `project` or `all` when both a global and a project install exist (it used to remove only the scope of the last install). `--scope all` is new.
 - File writes follow symlinks (dotfile managers keep their link) and keep the file's permission bits; new files get the normal umask mode instead of 0600.
 - On Windows, install refuses a data dir whose path contains `&` or `^` when Codex is enabled: the Codex hook command cannot pass those through `cmd /c`. The hook command itself is unchanged, so nobody has to re-trust Codex hooks.
+- The multi-file rule (3+ files edited in one session need a task card) also counts files changed on disk since SessionStart, so files an agent writes with shell commands count too. A live Codex run wrote three files with PowerShell `Set-Content` and Stop did not block, because only edit-tool paths were counted.
 - Plugin hooks check that `python3` actually runs before using it, so the Windows Store `python3` alias no longer swallows every hook.
 - `principal run -- git diff -- a.py` keeps the inner `--`; hooks.log records the workspace for Antigravity (`workspacePaths`); "My App" and "my-app" get separate core memory files (old files are still read).
 

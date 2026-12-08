@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -282,6 +284,33 @@ class TestMultiFileSessionNeedsCard(unittest.TestCase):
             data_dir, proj = self._setup(tmp, '{"verify": {"card_required_min_files": 0}}')
             for n in ("a.py", "b.py", "c.py"):
                 self._edit(data_dir, proj, n)
+            self.assertEqual(self._stop(data_dir, proj)[0], 0)
+
+    def test_files_written_by_shell_commands_count(self) -> None:
+        """Live Codex run 2026-12-08: files were written with PowerShell Set-Content, no edit tool fired."""
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj = self._setup(tmp)
+            for n in ("add.py", "sub.py"):
+                (proj / n).write_text("x = 1\n", encoding="utf-8")
+            (proj / ".principal" / "plan").mkdir(parents=True)
+            (proj / ".principal" / "plan" / "handoff.md").write_text("h\n", encoding="utf-8")
+            (proj / "node_modules").mkdir()
+            (proj / "node_modules" / "dep.js").write_text("x\n", encoding="utf-8")
+            self.assertEqual(self._stop(data_dir, proj)[0], 0)  # 2 files; plan and deps never count
+            (proj / "mul.py").write_text("x = 1\n", encoding="utf-8")
+            self.assertEqual(self._stop(data_dir, proj)[0], 2)
+
+    def test_files_older_than_the_session_do_not_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir, proj = Path(tmp) / "data", Path(tmp) / "my proj"
+            proj.mkdir()
+            data_dir.mkdir()
+            (data_dir / "config.json").write_text('{"verify": {"feasibility_required": true}}', encoding="utf-8")
+            for n in ("a.py", "b.py", "c.py"):
+                (proj / n).write_text("x\n", encoding="utf-8")
+                old = time.time() - 3600
+                os.utime(proj / n, (old, old))
+            handle_hook_event("claude-code", "session_start", {"cwd": str(proj), "source": "startup"}, data_dir)
             self.assertEqual(self._stop(data_dir, proj)[0], 0)
 
     def test_codex_apply_patch_paths_count(self) -> None:

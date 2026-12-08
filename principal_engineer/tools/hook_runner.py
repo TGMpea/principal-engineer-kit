@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -243,21 +244,61 @@ def _record_edits(data_dir: Path, project: Path, norm: dict[str, Any]) -> None:
     for rel in rels:
         if rel not in files:
             files.append(rel)
-    state[key] = {"ts": time.time(), "files": files[-200:]}
+    new_entry: dict[str, Any] = {"ts": time.time(), "files": files[-200:]}
+    if "started" in entry:
+        new_entry["started"] = entry["started"]
+    state[key] = new_entry
     _save_edit_state(data_dir, state)
 
 
+# Folders never scanned for session changes: VCS, agent config, plan state, dependencies, build output.
+_SCAN_SKIP_DIRS = frozenset({"node_modules", "venv", "env", "__pycache__", "dist", "build", "target", "site-packages"})
+_SCAN_MAX_FILES = 5000
+
+
+def _files_changed_since(root: Path, started: float) -> list[str]:
+    """Project files modified after `started` (catches files written by shell commands, not edit tools).
+
+    Hidden folders (.git, .principal, .codex, .venv, ...) and dependency/build folders are skipped, and the
+    walk stops after _SCAN_MAX_FILES files so a huge tree cannot slow the Stop hook down.
+    """
+    found: list[str] = []
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in _SCAN_SKIP_DIRS]
+        for name in filenames:
+            seen += 1
+            if seen > _SCAN_MAX_FILES:
+                return found
+            path = Path(dirpath) / name
+            try:
+                if path.stat().st_mtime >= started:
+                    found.append(path.relative_to(root).as_posix())
+            except (OSError, ValueError):
+                continue
+    return found
+
+
 def _session_edits(data_dir: Path, project: Path) -> list[str]:
+    """Files this session changed: edit-tool paths plus files modified on disk since SessionStart."""
     entry = _load_edit_state(data_dir).get(_project_key(project))
     if not isinstance(entry, dict) or time.time() - float(entry.get("ts", 0) or 0) > _EDIT_STALE_SECONDS:
         return []
-    return [f for f in entry.get("files", []) if isinstance(f, str)]
+    files = [f for f in entry.get("files", []) if isinstance(f, str)]
+    started = entry.get("started")
+    if isinstance(started, (int, float)):
+        for rel in _files_changed_since(Path(_project_key(project)), float(started)):
+            if rel not in files:
+                files.append(rel)
+    return files
 
 
 def _reset_session_edits(data_dir: Path, project: Path) -> None:
+    """New session: forget earlier edits and remember when it started (for the on-disk change scan)."""
     state = _load_edit_state(data_dir)
-    if state.pop(_project_key(project), None) is not None:
-        _save_edit_state(data_dir, state)
+    now = time.time()
+    state[_project_key(project)] = {"ts": now, "files": [], "started": now}
+    _save_edit_state(data_dir, state)
 
 
 @dataclass
