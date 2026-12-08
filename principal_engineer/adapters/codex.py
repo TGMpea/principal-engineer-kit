@@ -238,14 +238,8 @@ class CodexAdapter(BaseAdapter):
                     description=f"Remove Codex skill {skill_name}",
                 )
             )
-        if data_dir is not None:
-            plan.file_ops.append(
-                FileOperation(
-                    path=codex_launcher_path(data_dir),
-                    kind="remove_file",
-                    description="Remove the Codex hook launcher",
-                )
-            )
+        # The launcher in <data_dir>/bin is shared by every project that uses this data dir, and the
+        # manifest does not count projects, so uninstall leaves it (a few bytes in principal's own dir).
         plan.file_ops.append(
             FileOperation(
                 path=cfg_dir / "hooks.json",

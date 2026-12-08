@@ -107,17 +107,23 @@ class TestCodexLauncher(unittest.TestCase):
             self.assertEqual(moved.load_manifest()["agents"]["codex"]["hooks_changed_at"], stamp)
             self.assertIn("/other/python", codex_launcher_path(data).read_text(encoding="utf-8"))
 
-    def test_uninstall_removes_launcher(self) -> None:
+    def test_uninstall_in_one_project_keeps_launcher_for_others(self) -> None:
+        # Projects share one data dir, so the launcher is shared; uninstalling A must not break B's hooks.
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            home, proj, data = base / "home", base / "proj", base / "data"
+            home, data = base / "home", base / "data"
             (home / ".codex").mkdir(parents=True)
-            proj.mkdir()
-            inst = Installer(REPO, data_dir=data, home_dir=home, project_dir=proj, env={})
-            inst.install(config=_codex_only("project"), scope="project")
+            insts = []
+            for name in ("a", "b"):
+                proj = base / name
+                proj.mkdir()
+                inst = Installer(REPO, data_dir=data, home_dir=home, project_dir=proj, env={})
+                inst.install(config=_codex_only("project"), scope="project")
+                insts.append(inst)
+            insts[0].uninstall(scope="project", agents=["codex"])
             self.assertTrue(codex_launcher_path(data).exists())
-            inst.uninstall(scope="project", agents=["codex"])
-            self.assertFalse(codex_launcher_path(data).exists())
+            hooks_b = json.loads((base / "b" / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+            self.assertIn("codex-hook", hooks_b["hooks"]["Stop"][0]["hooks"][0]["command"])
 
 
 if __name__ == "__main__":
