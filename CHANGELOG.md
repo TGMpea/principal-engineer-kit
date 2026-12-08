@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-08
+
 ### Security
 - Control panel: memory items and file names are HTML-escaped before display (a memory entry written by a prompt-injected agent could run script in the panel and use its token).
 - `mem_search` without `project` now searches the current project plus `_global`, not every project.
