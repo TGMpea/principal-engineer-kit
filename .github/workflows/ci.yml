@@ -36,11 +36,12 @@ jobs:
         shell: bash
         run: |
           # Log viewing needs a sign-in, so a failure also writes its test names into one annotation.
-          if python -m unittest discover -s tests -v > test-output.txt 2>&1; then
-            tail -n 5 test-output.txt
+          # The output goes to RUNNER_TEMP: a file in the repo folder would be scanned by the personal-path test.
+          if python -m unittest discover -s tests -v > "$RUNNER_TEMP/test-output.txt" 2>&1; then
+            tail -n 5 "$RUNNER_TEMP/test-output.txt"
           else
-            tail -n 120 test-output.txt
-            summary=$(grep -E "^(FAIL|ERROR):|^[A-Za-z.]*(Error|Exception)[:(]|^AssertionError" test-output.txt | head -25 | paste -sd '|' -)
+            tail -n 120 "$RUNNER_TEMP/test-output.txt"
+            summary=$(grep -E "^(FAIL|ERROR):|^[A-Za-z.]*(Error|Exception)[:(]|^AssertionError" "$RUNNER_TEMP/test-output.txt" | head -25 | paste -sd '|' -)
             echo "::error title=Failing tests::${summary}"
             exit 1
           fi

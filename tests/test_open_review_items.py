@@ -31,6 +31,7 @@ def _config(agent: str, features: list[str] | None = None) -> dict:
 
 class _Sandbox:
     def __init__(self, base: Path, data_name: str = "data") -> None:
+        base = base.resolve()  # the installer keys its manifest by resolved paths (/private/var, long Windows names)
         self.home = base / "home dir"
         self.proj = base / "proj dir"
         self.data = base / data_name
