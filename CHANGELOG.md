@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- The discipline skill has a new rule: before using a method, class, file or API the prompt names, check that it exists in the code, and if it does not, say so and ask instead of writing code that calls it (a clean Codex eval showed an agent wiring a call to a method that did not exist).
+
 ## [0.2.8] - 2026-12-08
 
 ### Fixed
