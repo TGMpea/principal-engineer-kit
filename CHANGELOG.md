@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- The panel window no longer comes up unstyled and empty when Edge/Chrome hand the window to an already running instance of the same profile: the server no longer shuts down when the launched browser process exits, only when the page stops sending heartbeats.
+
 ### Changed
 - The control panel shows the project logo above its title and uses it as the page icon (`/logo.png` is served from `panel/web/`).
 

@@ -115,8 +115,9 @@ def launch_panel(
 
     try:
         while not server.shutdown_event.is_set():
-            if proc is not None and proc.poll() is not None and server.client_connected.is_set():
-                break
+            # Do not stop when the window process exits: Edge/Chrome hand the window to an
+            # already running instance of the same profile and the launched process exits at
+            # once, which used to kill the server before styles and script were fetched.
             if server.client_connected.is_set() and (time.monotonic() - server.last_heartbeat) > 12.0:
                 break
             time.sleep(0.25)
