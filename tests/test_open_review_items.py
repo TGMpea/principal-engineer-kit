@@ -52,7 +52,8 @@ class TestFailedInstallKeepsManifest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inst.install(config=_config("claude-code"), scope="global")
             files = inst.load_manifest()["files"]
-            rules = str(box.home / ".claude" / "CLAUDE.md")
+            # The manifest stores resolved paths (/private/var on macOS, long names on Windows runners).
+            rules = str((box.home / ".claude" / "CLAUDE.md").resolve())
             self.assertIn(rules, files)
             self.assertIn("claude-code", files[rules]["owners"])
 
