@@ -67,7 +67,7 @@ pip install -e .           # then: principal install
 principal install --dry-run   # preview every file that would be touched
 principal install             # global install for all detected agents (or --scope project)
 principal status              # per-agent state, drift, FTS5, Python path
-principal uninstall           # revert everything
+principal uninstall           # revert everything (--scope global|project|all)
 ```
 
 ### Claude Code only: plugin install
@@ -91,7 +91,7 @@ Needs `python` (or `python3`) on PATH. Checked live on Claude Code: rules load a
 | `principal verify --install-git-hook` | Git `pre-commit` hook running `verify`; works with any agent, including Codex (`--remove-git-hook` undoes it) |
 | `principal budgets` | Measure token and line-count budgets |
 | `principal panel` | Local web control panel on `127.0.0.1` (random port, per-session token, closes when the window closes) |
-| `principal uninstall` | Revert generated blocks, skills, hooks, MCP registrations (`--dry-run`, `--scope`) |
+| `principal uninstall` | Revert generated blocks, skills, hooks, MCP registrations (`--dry-run`, `--scope global|project|all`; asks for a scope when both installs exist) |
 | `principal mem <cmd>` | `search`, `add`, `supersede`, `core`, `stats` on the shared memory store |
 | `principal handoff` / `repomap` / `run` | Overwrite `.principal/plan/handoff.md`, build a symbol map, run a command with trimmed output |
 | `principal research <cmd>` | Optional cached `search` / `read` / `stats` (disabled by default) |

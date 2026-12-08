@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from principal_engineer.adapters import ALL_ADAPTERS
-from principal_engineer.adapters.base import CommandOperation, FileOperation, is_package_installed
+from principal_engineer.adapters.base import (
+    FEATURE_NAMES,
+    CommandOperation,
+    FileOperation,
+    is_package_installed,
+)
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.tools.file_ops import (
     atomic_write_text,
@@ -84,8 +89,102 @@ def _is_effectively_empty(text: str) -> bool:
     return isinstance(parsed, dict) and not parsed
 
 
+def _managed_hook_entries(entries: Any) -> list[Any]:
+    return [e for e in (entries or []) if isinstance(e, dict) and e.get("_managed_by") == MANAGED_TAG]
+
+
+def _op_fragment_keys(op: FileOperation) -> list[str]:
+    """Names of the parts of a file this op owns: a marked block, JSON keys, or the whole file."""
+    if op.kind == "marked_block":
+        return [f"block:{op.marker_style}:{op.block_id}"]
+    if op.kind == "json_merge":
+        return [f"json:{op.json_section}:{k}" for k in sorted(op.json_items)]
+    return ["file"]
+
+
+def _fragment_value(fragment_key: str, text: str) -> str | None:
+    """Current text of one owned part of a file, or None when it is gone."""
+    if fragment_key == "file":
+        return normalize_lf(text)
+    kind, _, rest = fragment_key.partition(":")
+    if kind == "block":
+        style, _, block_id = rest.partition(":")
+        return extract_marked_block(text, block_id, style=style)
+    if kind == "json":
+        section, _, name = rest.partition(":")
+        try:
+            data = json.loads(text.lstrip("\ufeff")) if text.strip() else {}
+        except ValueError:
+            return None
+        part = data.get(section) if isinstance(data, dict) else None
+        if not isinstance(part, dict) or name not in part:
+            return None
+        value = _managed_hook_entries(part[name]) if section == "hooks" else part[name]
+        return json.dumps(value, sort_keys=True, ensure_ascii=False)
+    return None
+
+
+def _fragment_hashes(keys: list[str], text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key in keys:
+        value = _fragment_value(key, text)
+        if value is not None:
+            out[key] = sha256_text(value)
+    return out
+
+
+def _entry_drifted(entry: Mapping[str, Any], text: str) -> bool:
+    """A file drifts only when a part we own changed; user edits elsewhere in a shared file do not count.
+
+    Entries from manifests written before 0.2.8 have no `fragments` and fall back to the whole-file hash.
+    """
+    fragments = entry.get("fragments")
+    if not isinstance(fragments, dict) or not fragments:
+        return sha256_text(text) != entry.get("full_sha256")
+    return any(
+        (value := _fragment_value(key, text)) is None or sha256_text(value) != digest
+        for key, digest in fragments.items()
+    )
+
+
+def _drop_json_keys(text: str, section: str, names: list[str]) -> str:
+    """Remove exactly `names` from `section` of a JSON object text (user keys stay)."""
+    if not text.strip():
+        return text
+    data = json.loads(text.lstrip("\ufeff"))
+    part = data.get(section) if isinstance(data, dict) else None
+    if not isinstance(part, dict) or not any(n in part for n in names):
+        return text
+    for name in names:
+        part.pop(name, None)
+    if not part:
+        data.pop(section, None)
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _op_identity(op: FileOperation) -> tuple[str, ...]:
+    if op.kind == "marked_block":
+        return (str(op.path), op.kind, op.block_id)
+    if op.kind == "json_merge":
+        return (str(op.path), op.kind, op.json_section)
+    return (str(op.path), op.kind)
+
+
 class SelfInstallError(ValueError):
     """Raised when a project-scope install targets Principal Engineer's own source checkout."""
+
+
+class UnsafeDataDirError(ValueError):
+    """Raised when the data dir path cannot be passed safely to the Windows Codex hook command."""
+
+
+class AmbiguousScopeError(ValueError):
+    """Raised when `uninstall` has no --scope and both a global and a project install exist."""
+
+
+# `cmd /c` treats these as operators even inside the quoted launcher path (D018 command form).
+_CODEX_UNSAFE_PATH_CHARS = "&^"
+_IS_WINDOWS = os.name == "nt"
 
 
 def _is_own_checkout(path: Path) -> bool:
@@ -111,7 +210,7 @@ def _read_lf(path: Path) -> str:
 def _hook_commands_from_text(text: str) -> list[tuple[str, str]]:
     """Sorted (event, command) pairs of a Codex hooks.json text; [] when absent or unreadable."""
     try:
-        data = json.loads(text.lstrip("﻿")) if text.strip() else {}
+        data = json.loads(text.lstrip("\ufeff")) if text.strip() else {}
     except ValueError:
         return []
     out: list[tuple[str, str]] = []
@@ -271,6 +370,11 @@ class Installer:
             return None
         digest = sha256_text(key)[:12]
         backup_file = self.backups_dir / f"{digest}-{target.name}.bak"
+        if backup_file.exists():
+            # An earlier backup may be the only pristine copy (e.g. an install that failed before its
+            # manifest was saved); keep it and write the new one next to it.
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+            backup_file = self.backups_dir / f"{digest}-{target.name}.{stamp}.bak"
         backup_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(target, backup_file)
         return str(backup_file)
@@ -300,13 +404,12 @@ class Installer:
         raise ValueError(f"Unsupported uninstall FileOperation kind: {op.kind}")
 
     @staticmethod
-    def _managed_fragment_hash(op: FileOperation, full_text: str) -> str:
-        if op.kind == "marked_block":
-            block = extract_marked_block(full_text, op.block_id, style=op.marker_style) or ""
-            return sha256_text(block)
-        if op.kind == "json_merge":
-            return sha256_text(json.dumps(op.json_items, sort_keys=True))
-        return sha256_text(full_text)
+    def _record_fragments(entry: dict[str, Any], op: FileOperation, text: str) -> None:
+        """Store hashes of the parts `op` owns (merged with parts other ops own in the same file)."""
+        fragments = dict(entry.get("fragments") or {})
+        fragments.update(_fragment_hashes(_op_fragment_keys(op), text))
+        entry["fragments"] = fragments
+        entry["full_sha256"] = sha256_text(text)
 
     def _run_command_op(self, cmd_op: CommandOperation, dry_run: bool) -> tuple[bool, str]:
         if dry_run:
@@ -370,8 +473,10 @@ class Installer:
 
         if not needs_write:
             if not dry_run and key in manifest["files"]:
-                owners = sorted(set(manifest["files"][key].get("owners", []) + [agent_name]))
-                manifest["files"][key]["owners"] = owners
+                entry = manifest["files"][key]
+                entry["owners"] = sorted(set(entry.get("owners", []) + [agent_name]))
+                # Refresh hashes so `update` clears drift left by older manifests or user edits.
+                self._record_fragments(entry, op, current_text)
             return False
 
         changes.append(
@@ -389,7 +494,7 @@ class Installer:
         entry = manifest["files"].get(
             key, {"existed_before": existed, "backup_path": backup_path, "owners": []}
         )
-        manifest["files"][key] = {
+        new_entry = {
             "existed_before": entry["existed_before"],
             "backup_path": entry.get("backup_path"),
             "kind": op.kind,
@@ -397,9 +502,10 @@ class Installer:
             "marker_style": op.marker_style,
             "json_section": op.json_section,
             "owners": sorted(set(entry.get("owners", []) + [agent_name])),
-            "full_sha256": sha256_text(new_text),
-            "fragment_sha256": self._managed_fragment_hash(op, new_text),
+            "fragments": entry.get("fragments") or {},
         }
+        self._record_fragments(new_entry, op, new_text)
+        manifest["files"][key] = new_entry
         return True
 
     def _record_agent_install(
@@ -436,13 +542,61 @@ class Installer:
                 "it would overwrite tracked files such as .mcp.json and CLAUDE.md. "
                 "Run from another project folder, or pass --allow-self-install."
             )
+        agents_cfg = cfg.get("agents", {})
+        self._refuse_unsafe_codex_data_dir(agents_cfg)
         manifest = self.load_manifest()
         changes: list[dict[str, str]] = []
         skipped_agents: list[str] = []
         installed_agents: list[str] = []
         notes: list[str] = self._environment_notes()
 
-        agents_cfg = cfg.get("agents", {})
+        try:
+            self._install_agents(
+                cfg, agents_cfg, effective_scope, manifest, changes, skipped_agents,
+                installed_agents, notes, dry_run,
+            )
+        finally:
+            if not dry_run:
+                # Saved even when an op fails half-way, so every file already written stays recorded
+                # (ref-counting, backups and uninstall keep working after a failed install).
+                manifest["scope"] = effective_scope
+                manifest["python_executable"] = self.python_exe
+                manifest["updated_at"] = _utc_iso()
+                self._save_manifest(manifest)
+
+        if not dry_run:
+            if not (self.data_dir / "config.json").exists():
+                atomic_write_text(
+                    self.data_dir / "config.json",
+                    json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
+                )
+            MemoryStore(self.data_dir / "memory.db")
+
+        return {
+            "dry_run": dry_run,
+            "scope": effective_scope,
+            "installed_agents": installed_agents,
+            "skipped_agents": skipped_agents,
+            "changes": changes,
+            "notes": notes,
+        }
+
+    def _refuse_unsafe_codex_data_dir(self, agents_cfg: Mapping[str, Any]) -> None:
+        if not _IS_WINDOWS or not agents_cfg.get("codex", {}).get("enabled", False):
+            return
+        bad = sorted({ch for ch in str(self.data_dir) if ch in _CODEX_UNSAFE_PATH_CHARS})
+        if bad:
+            raise UnsafeDataDirError(
+                f"The data dir {self.data_dir} contains {' and '.join(repr(c) for c in bad)}, which the Windows "
+                "Codex hook command cannot pass through `cmd /c`. Choose another folder with --data-dir, "
+                "or disable codex in config.json."
+            )
+
+    def _install_agents(
+        self, cfg: dict[str, Any], agents_cfg: Mapping[str, Any], effective_scope: str,
+        manifest: dict[str, Any], changes: list[dict[str, str]], skipped_agents: list[str],
+        installed_agents: list[str], notes: list[str], dry_run: bool,
+    ) -> None:
         for agent_name, adapter in ALL_ADAPTERS.items():
             agent_entry = agents_cfg.get(agent_name, {})
             if not agent_entry.get("enabled", False):
@@ -453,17 +607,17 @@ class Installer:
                 continue
 
             enabled_features = list(agent_entry.get("features") or [])
-            plan = adapter.plan_install(
+            plan_kwargs = dict(
                 repo_root=self.repo_root,
                 data_dir=self.data_dir,
                 home_dir=self.home_dir,
                 project_dir=self.project_dir,
                 scope=effective_scope,
-                enabled_features=enabled_features,
                 python_exe=self.python_exe,
                 env=self.env,
                 config=cfg,
             )
+            plan = adapter.plan_install(enabled_features=enabled_features, **plan_kwargs)
             notes.extend(plan.notes)
 
             file_ops = list(plan.file_ops)
@@ -493,33 +647,127 @@ class Installer:
                     if CODEX_TRUST_NOTE not in notes:
                         notes.append(CODEX_TRUST_NOTE)
 
+            full_plan = adapter.plan_install(enabled_features=list(FEATURE_NAMES), **plan_kwargs)
+            self._remove_disabled_features(
+                agent_name, adapter, plan, full_plan, effective_scope, manifest, changes, dry_run
+            )
+
             installed_agents.append(agent_name)
             if not dry_run:
                 self._record_agent_install(
                     manifest, agent_name, adapter, effective_scope, enabled_features, codex_hooks_changed
                 )
 
-        if not dry_run:
-            manifest["scope"] = effective_scope
-            manifest["python_executable"] = self.python_exe
-            manifest["updated_at"] = _utc_iso()
-            self._save_manifest(manifest)
+    def _remove_disabled_features(
+        self, agent_name: str, adapter: Any, plan: Any, full_plan: Any, scope: str,
+        manifest: dict[str, Any], changes: list[dict[str, str]], dry_run: bool,
+    ) -> None:
+        """Undo what a feature installed earlier once it is turned off in config (same scope only).
 
-            if not (self.data_dir / "config.json").exists():
-                atomic_write_text(
-                    self.data_dir / "config.json",
-                    json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
+        Everything the adapter would write with every feature on, minus what it writes now, belongs to a
+        disabled feature: owned skill files are deleted, its marked blocks and JSON keys removed, and its
+        CLI registrations (for example `claude mcp`) undone through the adapter's uninstall commands.
+        """
+        current = {_op_identity(op): op for op in plan.file_ops}
+        for op in full_plan.file_ops:
+            ident = _op_identity(op)
+            if op.kind == "copy_file" and ident not in current:
+                self._drop_owned_file(op.path, agent_name, manifest, changes, dry_run)
+            elif op.kind == "marked_block" and ident not in current:
+                self._rewrite_owned(
+                    op.path, lambda text, op=op: remove_marked_block(text, op.block_id, style=op.marker_style),
+                    [f"block:{op.marker_style}:{op.block_id}"], agent_name, manifest, changes, dry_run,
                 )
-            MemoryStore(self.data_dir / "memory.db")
+            elif op.kind == "json_merge":
+                kept = current.get(ident)
+                extra = sorted(set(op.json_items) - set(kept.json_items if kept else {}))
+                if extra and op.json_section != "hooks":
+                    self._rewrite_owned(
+                        op.path, lambda text, op=op, extra=extra: _drop_json_keys(text, op.json_section, extra),
+                        [f"json:{op.json_section}:{k}" for k in extra], agent_name, manifest, changes, dry_run,
+                    )
 
-        return {
-            "dry_run": dry_run,
-            "scope": effective_scope,
-            "installed_agents": installed_agents,
-            "skipped_agents": skipped_agents,
-            "changes": changes,
-            "notes": notes,
+        current_args = {a for cmd in plan.command_ops for a in cmd.args}
+        gone_names = {a for cmd in full_plan.command_ops for a in cmd.args} - current_args
+        if not gone_names:
+            return
+        uninstall = adapter.plan_uninstall(
+            home_dir=self.home_dir, project_dir=self.project_dir, scope=scope, env=self.env
+        )
+        for cmd_op in uninstall.command_ops:
+            if gone_names.intersection(cmd_op.args):
+                ok, msg = self._run_command_op(cmd_op, dry_run=dry_run)
+                changes.append({"agent": agent_name, "action": "command", "target": msg})
+                fallback = cmd_op.fallback_file_op
+                if not ok and fallback is not None:
+                    # The uninstall fallback drops every principal-* server; drop only the disabled ones.
+                    names = sorted(gone_names.intersection(cmd_op.args))
+                    self._rewrite_owned(
+                        fallback.path,
+                        lambda text, f=fallback, names=names: _drop_json_keys(text, f.json_section, names),
+                        [f"json:{fallback.json_section}:{n}" for n in names], agent_name, manifest, changes, dry_run,
+                    )
+
+    def _drop_owned_file(
+        self, path: Path, agent_name: str, manifest: dict[str, Any],
+        changes: list[dict[str, str]], dry_run: bool,
+    ) -> None:
+        """Delete a file this agent wrote, unless another agent still uses it or it is not ours."""
+        key = str(path)
+        entry = manifest["files"].get(key)
+        if entry is None or agent_name not in entry.get("owners", []) or not path.exists():
+            return
+        owners = [o for o in entry.get("owners", []) if o != agent_name]
+        if owners:
+            if not dry_run:
+                entry["owners"] = owners
+            return
+        changes.append({"agent": agent_name, "action": "delete", "target": key,
+                        "description": "Feature turned off in config"})
+        if not dry_run:
+            path.unlink(missing_ok=True)
+            manifest["files"].pop(key, None)
+            self._prune_empty_parents(path.parent)
+
+    def _rewrite_owned(
+        self, path: Path, transform: Any, fragment_keys: list[str], agent_name: str,
+        manifest: dict[str, Any], changes: list[dict[str, str]], dry_run: bool,
+    ) -> None:
+        """Remove one managed part (block or JSON keys) of a file and forget its fragment hashes."""
+        if not path.exists():
+            return
+        current = normalize_lf(path.read_text(encoding="utf-8"))
+        cleaned = transform(current)
+        if cleaned == current:
+            return
+        changes.append({"agent": agent_name, "action": "clean", "target": str(path),
+                        "description": "Feature turned off in config"})
+        if dry_run:
+            return
+        atomic_write_text(path, cleaned)
+        entry = manifest["files"].get(str(path))
+        if entry is not None:
+            fragments = {k: v for k, v in (entry.get("fragments") or {}).items() if k not in fragment_keys}
+            entry["fragments"] = fragments
+            entry["full_sha256"] = sha256_text(cleaned)
+
+    def installed_scopes(self) -> list[str]:
+        """Scopes with files recorded in the manifest, judged by paths only that scope's uninstall touches."""
+        recorded = set(self.load_manifest().get("files", {}))
+        paths: dict[str, set[str]] = {}
+        for scope in ("global", "project"):
+            paths[scope] = {
+                str(op.path)
+                for adapter in ALL_ADAPTERS.values()
+                for op in adapter.plan_uninstall(
+                    home_dir=self.home_dir, project_dir=self.project_dir, scope=scope, env=self.env
+                ).file_ops
+            }
+        own = {
+            "global": paths["global"] - paths["project"],
+            "project": paths["project"] - paths["global"],
         }
+        return [scope for scope in ("global", "project") if own[scope] & recorded]
 
     def uninstall(
         self,
@@ -527,9 +775,34 @@ class Installer:
         dry_run: bool = False,
         agents: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Revert Principal Engineer changes cleanly using reference-counted manifest."""
+        """Revert Principal Engineer changes cleanly using reference-counted manifest.
+
+        Without `scope`, the one installed scope is used; when both a global and a project install
+        exist, AmbiguousScopeError asks for --scope global, project or all.
+        """
+        if scope == "all":
+            results = [
+                self._uninstall_scope(s, dry_run, agents) for s in (self.installed_scopes() or ["global"])
+            ]
+            return {
+                "dry_run": dry_run,
+                "scope": "+".join(r["scope"] for r in results),
+                "changes": [c for r in results for c in r["changes"]],
+            }
+        if scope is None:
+            found = self.installed_scopes()
+            if len(found) > 1:
+                raise AmbiguousScopeError(
+                    f"Both a global install and a project install ({self.project_dir}) are recorded. "
+                    "Pass --scope global, --scope project or --scope all."
+                )
+            scope = found[0] if found else self.load_manifest().get("scope", "global")
+        return self._uninstall_scope(scope, dry_run, agents)
+
+    def _uninstall_scope(
+        self, effective_scope: str, dry_run: bool, agents: list[str] | None
+    ) -> dict[str, Any]:
         manifest = self.load_manifest()
-        effective_scope = scope or manifest.get("scope", "global")
         target_agents = agents or list(ALL_ADAPTERS.keys())
         changes: list[dict[str, str]] = []
 
@@ -661,8 +934,12 @@ class Installer:
             if not target.exists():
                 missing_files.append(path_str)
                 continue
-            current_hash = sha256_text(target.read_text(encoding="utf-8"))
-            if current_hash != entry.get("full_sha256"):
+            try:
+                current_text = target.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                drift_files.append(path_str)
+                continue
+            if _entry_drifted(entry, current_text):
                 drift_files.append(path_str)
 
         recorded_py = manifest.get("python_executable") or self.python_exe

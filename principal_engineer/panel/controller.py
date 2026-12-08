@@ -7,20 +7,14 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
+from principal_engineer.adapters.base import FEATURE_NAMES
 from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.store import MemoryStore
 from principal_engineer.research.cache import ResearchCache
 from principal_engineer.tools.file_ops import atomic_write_text
 from principal_engineer.tools.installer import Installer
 
-FEATURE_LIST: tuple[str, ...] = (
-    "memory",
-    "plan-persistence",
-    "discipline",
-    "feasibility-gate",
-    "research",
-    "ui-design",
-)
+FEATURE_LIST: tuple[str, ...] = FEATURE_NAMES
 
 STRICTNESS_OPTIONS: tuple[str, ...] = ("occasionally", "usually", "always")
 KNOWN_PROVIDERS: tuple[str, ...] = ("duckduckgo", "exa", "brave", "tavily")

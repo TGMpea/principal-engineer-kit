@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from principal_engineer.defaults import budget_limit
 from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.mcp_server import TOOL_SCHEMAS
 from principal_engineer.memory.store import MemoryStore
@@ -41,12 +42,12 @@ def measure_token_report(
             (root / "config.example.json").read_text(encoding="utf-8")
         ).get("budgets", {})
 
-    always_on_limit = int(cfg_budgets.get("always_on_tokens", 350))
-    module_max_lines = int(cfg_budgets.get("module_max_lines", 40))
-    core_max_lines = int(cfg_budgets.get("core_memory_max_lines", 20))
-    index_max_lines = int(cfg_budgets.get("index_max_lines", 40))
-    handoff_max_lines = int(cfg_budgets.get("handoff_max_lines", 30))
-    search_token_limit = int(cfg_budgets.get("search_result_tokens", 400))
+    always_on_limit = budget_limit(cfg_budgets, "always_on_tokens")
+    module_max_lines = budget_limit(cfg_budgets, "module_max_lines")
+    core_max_lines = budget_limit(cfg_budgets, "core_memory_max_lines")
+    index_max_lines = budget_limit(cfg_budgets, "index_max_lines")
+    handoff_max_lines = budget_limit(cfg_budgets, "handoff_max_lines")
+    search_token_limit = budget_limit(cfg_budgets, "search_result_tokens")
 
     failures: list[str] = []
 

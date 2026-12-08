@@ -218,6 +218,9 @@ SKILL_FEATURE_MAP: dict[str, tuple[str, str]] = {
 
 ALL_SKILL_NAMES: tuple[str, ...] = tuple(name for name, _folder in SKILL_FEATURE_MAP.values())
 
+# Every feature name a config may enable; each one ships a skill (memory and research also an MCP server).
+FEATURE_NAMES: tuple[str, ...] = tuple(SKILL_FEATURE_MAP)
+
 
 def render_skill_content(skill_name: str, raw_text: str, config: Mapping[str, Any] | None = None) -> str:
     """Render dynamic placeholders (such as feasibility strictness) in a SKILL.md."""

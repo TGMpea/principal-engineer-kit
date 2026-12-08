@@ -35,7 +35,7 @@ All code lives in the `principal_engineer/` package (imports are `principal_engi
 
 **Install pipeline (pure plan → apply).** `adapters/<agent>.py` subclass `BaseAdapter` (`adapters/base.py`) and implement `detect`, `plan_install`, `plan_uninstall`. They do no I/O; they return an `InstallPlan` of `FileOperation`s (`copy_file`, `marked_block`, `json_merge`, `remove_*`) and optional `CommandOperation`s (e.g. `claude mcp add-json`, with a file-op fallback). `tools/installer.py:Installer` applies plans, writes backups + `manifest.json` under the data dir, detects drift, and reverts on uninstall. This split is what makes `--dry-run` free. Register new adapters in `adapters/__init__.py:ALL_ADAPTERS`; see `docs/adding-an-adapter.md`.
 
-**Safe-edit rules** (`tools/file_ops.py`, decision D007): managed content lives inside marked blocks or JSON entries tagged `_managed_by: "principal-engineer"` so user content is preserved on update/uninstall; writes are atomic (temp + `os.replace`); prefer `claude mcp add/remove` over editing `~/.claude.json`; the resolved `sys.executable` is stored and validated by `status`.
+**Safe-edit rules** (`tools/file_ops.py`, decision D007): managed content lives inside marked blocks or JSON entries tagged `_managed_by: "principal-engineer"` so user content is preserved on update/uninstall; writes are atomic (temp + `os.replace`); prefer `claude mcp add/remove` over editing `~/.claude.json`; the resolved `sys.executable` is stored and validated by `status`. The manifest stores a hash per owned fragment (D019), so drift ignores user edits outside them, and `update` removes what disabled features installed.
 
 **Content shipped to agents** is in `features/<name>/SKILL.md` (memory, plan-persistence, discipline, feasibility-gate, research) plus `features/core-bootstrap/AGENTS.snippet.md` (always-loaded, ≤350 tokens). `SKILL_FEATURE_MAP` in `adapters/base.py` maps config feature names to skill names; `render_skill_content` fills `{{STRICTNESS_RULE}}` in the feasibility-gate skill from config.
 
@@ -47,7 +47,7 @@ All code lives in the `principal_engineer/` package (imports are `principal_engi
 - `tools/budgets.py`, `repomap.py`, `handoff.py`, `trim_run.py`: token/line budget measurement, offline symbol map, overwrite-only `.principal/plan/handoff.md`, trimmed command output.
 - `panel/`: local web control panel (D016, supersedes the tkinter design of D009). `panel/server.py` is a stdlib `ThreadingHTTPServer` on 127.0.0.1 (random port, per-session token on every `/api/` call, `Host` check, static assets in `panel/web/`, which must stay in `pyproject.toml` package-data); `panel/app.py` opens it in an Edge/Chrome `--app` window or the default browser. All logic stays in UI-free `panel/controller.py`, tested headless.
 
-**Config.** `Installer.load_config` resolves: `--config` → `<data_dir>/config.json` → repo `config.example.json`. It defines per-agent enabled features, `feasibility_strictness` (`occasionally|usually|always`), token/line `budgets`, `research`, and `verify`.
+**Config.** `Installer.load_config` resolves: `--config` → `<data_dir>/config.json` → repo `config.example.json`. It defines per-agent enabled features, `feasibility_strictness` (`occasionally|usually|always`), token/line `budgets`, `research`, and `verify`. Code-side fallbacks for missing `budgets`/`verify` keys live in `principal_engineer/defaults.py`; feature names come from `SKILL_FEATURE_MAP` (`FEATURE_NAMES`).
 
 ## Distribution surfaces
 

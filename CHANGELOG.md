@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- A failed install (for example a settings.json that is not valid JSON) now still saves the manifest, so the files written before the failure stay recorded; an existing backup is never overwritten (a second one is written next to it).
+- Drift is measured on the parts principal owns (its marked blocks and JSON entries), so your own edits elsewhere in CLAUDE.md, AGENTS.md, settings.json or config.toml no longer show as drift or fail `verify integrity`. Manifests from 0.2.7 and earlier are upgraded by the next `principal update`.
+- Turning a feature off in config and running `principal update` now removes what it installed: its skill files, its MCP blocks and keys, and its `claude mcp` registration. Your own keys stay.
+- `principal uninstall` without `--scope` stops and asks for `--scope global`, `project` or `all` when both a global and a project install exist (it used to remove only the scope of the last install). `--scope all` is new.
+- File writes follow symlinks (dotfile managers keep their link) and keep the file's permission bits; new files get the normal umask mode instead of 0600.
+- On Windows, install refuses a data dir whose path contains `&` or `^` when Codex is enabled: the Codex hook command cannot pass those through `cmd /c`. The hook command itself is unchanged, so nobody has to re-trust Codex hooks.
+- Plugin hooks check that `python3` actually runs before using it, so the Windows Store `python3` alias no longer swallows every hook.
+- `principal run -- git diff -- a.py` keeps the inner `--`; hooks.log records the workspace for Antigravity (`workspacePaths`); "My App" and "my-app" get separate core memory files (old files are still read).
+
+### Changed
+- Config fallbacks for `budgets` and `verify` live in one place (`principal_engineer/defaults.py`); the panel's feature list comes from the adapters' feature map. `principal handoff --update` is documented as accepted for compatibility (the file is always overwritten).
+
 ## [0.2.7] - 2026-12-08
 
 ### Security

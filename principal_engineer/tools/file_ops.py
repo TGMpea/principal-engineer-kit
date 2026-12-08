@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -28,16 +29,43 @@ def sha256_text(text: str) -> str:
     return sha256_bytes(normalize_lf(text).encode("utf-8"))
 
 
+def _read_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+# Read once at import: os.umask can only be read by setting it, which is not thread-safe later.
+_UMASK = _read_umask()
+
+
+def _default_file_mode() -> int:
+    """Mode a plain `open(path, "w")` would give a new file (0o666 minus the umask)."""
+    return 0o666 & ~_UMASK
+
+
 def atomic_write_text(path: str | Path, content: str) -> None:
-    """Write UTF-8 LF text atomically via a same-directory temp file."""
+    """Write UTF-8 LF text atomically via a same-directory temp file.
+
+    A symlink is followed, so the link stays and its target gets the new text (dotfile managers).
+    An existing file keeps its permission bits; a new file gets the umask default, not mkstemp's 0600.
+    """
     target = Path(path)
+    if target.is_symlink():
+        target = Path(os.path.realpath(target))
     target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = target.stat().st_mode & 0o7777
+    except OSError:
+        mode = _default_file_mode()
     normalized = normalize_lf(content)
     fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", dir=str(target.parent))
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(normalized)
+        with contextlib.suppress(OSError):
+            os.chmod(tmp_path, mode)
         os.replace(tmp_path, target)
     finally:
         if tmp_path.exists():

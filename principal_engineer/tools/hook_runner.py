@@ -14,6 +14,7 @@ from typing import Any
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
+from principal_engineer.defaults import VERIFY_DEFAULTS, verify_flag
 from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.secrets import detect_secret
 from principal_engineer.memory.store import MemoryStore
@@ -47,6 +48,15 @@ def _read_stdin_payload() -> dict[str, Any]:
         return {}
 
 
+def _payload_cwd(payload: dict[str, Any]) -> str:
+    """Workspace folder of a hook call: `cwd` (Claude Code, Codex) or the first `workspacePaths` (Antigravity)."""
+    cwd = payload.get("cwd")
+    paths = payload.get("workspacePaths")
+    if not cwd and isinstance(paths, list) and paths:
+        cwd = paths[0]
+    return str(cwd or "")
+
+
 def normalize_hook_payload(agent: str, event: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize Antigravity camelCase and Claude/Codex snake_case hook payloads."""
     tool_call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
@@ -59,9 +69,7 @@ def normalize_hook_payload(agent: str, event: str, payload: dict[str, Any]) -> d
     tool_args = tool_call.get("args") or payload.get("tool_input") or {}
     error_val = payload.get("error") or payload.get("tool_error") or ""
 
-    cwd = payload.get("cwd")
-    if not cwd and isinstance(payload.get("workspacePaths"), list) and payload["workspacePaths"]:
-        cwd = payload["workspacePaths"][0]
+    cwd = _payload_cwd(payload) or None
 
     loop_active = bool(
         payload.get("continuationActive")
@@ -100,7 +108,7 @@ def _load_runtime_config(data_dir: Path) -> dict[str, Any]:
 
 _BLOCK_STATE = "stop_blocks.json"
 _BLOCK_STALE_SECONDS = 600
-_DEFAULT_MAX_BLOCKS = 3
+_DEFAULT_MAX_BLOCKS = VERIFY_DEFAULTS["max_consecutive_blocks"]
 
 
 def _consecutive_blocks(data_dir: Path, project: Path, *, blocked: bool, now: float | None = None) -> int:
@@ -367,15 +375,15 @@ def _verify_for_stop(call: _HookCall, cfg: dict[str, Any]) -> dict[str, Any]:
         data_dir=call.data_dir,
         checks=("budgets", "evidence", "patterns"),
         config=cfg or None,
-        patterns_warn_only=not bool(vcfg.get("patterns_block_stop", False)),
+        patterns_warn_only=not verify_flag(cfg, "patterns_block_stop"),
     )
     scope_errs = check_session_scope(
         call.project,
         _session_edits(call.data_dir, call.project),
         min_files=_int_setting(vcfg, "card_required_min_files", DEFAULT_CARD_MIN_FILES),
-        feasibility_required=bool(vcfg.get("feasibility_required", False)),
+        feasibility_required=verify_flag(cfg, "feasibility_required"),
     )
-    if vcfg.get("unconfirmed_message_block", True):
+    if verify_flag(cfg, "unconfirmed_message_block"):
         scope_errs = list(scope_errs) + check_unconfirmed_message(call.project, call.norm["last_message"])
     new_errs = [e for e in scope_errs if e not in res["errors"]]
     if new_errs:
@@ -493,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
     code, out = handle_hook_event(
         args.agent, args.event, payload, Path(args.data_dir), project_dir=proj, with_rules=args.with_rules
     )
-    _log_hook_call(Path(args.data_dir), args.agent, args.event, code, str(payload.get("cwd") or ""))
+    _log_hook_call(Path(args.data_dir), args.agent, args.event, code, _payload_cwd(payload))
     if isinstance(out, dict):
         sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
         sys.stdout.flush()

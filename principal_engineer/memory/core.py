@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import tempfile
@@ -12,10 +13,23 @@ from principal_engineer.memory.secrets import SecretRefusedError, detect_secret
 _SLUG_RE = re.compile(r"[^a-z0-9._-]+")
 
 
-def slugify_project(project: str) -> str:
-    """Normalize a project identifier to a filesystem-safe lowercase slug."""
+def _legacy_slug(project: str) -> str:
+    """Slug used up to 0.2.7: "My App" and "my-app" both became "my-app"."""
     cleaned = _SLUG_RE.sub("-", (project or "_global").strip().lower()).strip("-")
     return cleaned or "_global"
+
+
+def slugify_project(project: str) -> str:
+    """Normalize a project identifier to a filesystem-safe lowercase slug.
+
+    Names that are already safe keep their plain slug. When characters had to be replaced, a short
+    hash of the name is appended, so "My App" and "my-app" get different core files.
+    """
+    name = (project or "_global").strip().lower()
+    slug = _legacy_slug(project)
+    if slug == name or slug == "_global":
+        return slug
+    return f"{slug}-{hashlib.sha256(name.encode('utf-8')).hexdigest()[:6]}"
 
 
 def _atomic_write(path: Path, content: str) -> None:
@@ -59,7 +73,12 @@ class CoreMemoryManager:
         """Read non-empty core lines for global or a project."""
         path = self.project_path(project)
         if not path.exists():
-            return []
+            # Core files written before 0.2.8 live under the old slug; read them until the next write
+            # moves the lines to the new path.
+            legacy = self.data_dir / "projects" / _legacy_slug(project) / "core.md"
+            if _legacy_slug(project) == "_global" or not legacy.exists():
+                return []
+            path = legacy
         text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
         return [line for line in text.splitlines() if line.strip()]
 

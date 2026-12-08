@@ -16,7 +16,12 @@ from principal_engineer.research.mcp_server import ResearchMCPServer
 from principal_engineer.tools.budgets import measure_token_report
 from principal_engineer.tools.handoff import build_handoff
 from principal_engineer.adapters.base import is_package_installed
-from principal_engineer.tools.installer import Installer, SelfInstallError
+from principal_engineer.tools.installer import (
+    AmbiguousScopeError,
+    Installer,
+    SelfInstallError,
+    UnsafeDataDirError,
+)
 from principal_engineer.tools.repomap import generate_repomap
 from principal_engineer.tools.trim_run import run_trimmed
 from principal_engineer.tools.verify import ALL_CHECKS, run_verify
@@ -67,7 +72,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_un = sub.add_parser("uninstall", help="Revert installed Principal Engineer files.")
     p_un.add_argument("--dry-run", action="store_true")
-    p_un.add_argument("--scope", choices=["global", "project"], default=None)
+    p_un.add_argument(
+        "--scope",
+        choices=["global", "project", "all"],
+        default=None,
+        help="Required when both a global and a project install exist.",
+    )
 
     sub.add_parser("doctor", help="Run status checks and print an actionable fix for each problem.")
 
@@ -104,7 +114,11 @@ def _build_parser() -> argparse.ArgumentParser:
     mem_sub.add_parser("stats", help="Show SQLite memory statistics.")
 
     p_ho = sub.add_parser("handoff", help="Overwrite .principal/plan/handoff.md.")
-    p_ho.add_argument("--update", action="store_true", help="Refresh handoff file.")
+    p_ho.add_argument(
+        "--update",
+        action="store_true",
+        help="Accepted for compatibility (the skills use it); handoff always overwrites the file.",
+    )
     p_ho.add_argument("--next", dest="next_step", default="")
     p_ho.add_argument("--traps", default="")
 
@@ -205,7 +219,7 @@ def _cmd_install(args: argparse.Namespace, ctx: _Ctx) -> int:
                 print("Aborted. Nothing was written.")
                 return 1
         res = run(args.dry_run)
-    except SelfInstallError as exc:
+    except (SelfInstallError, UnsafeDataDirError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     _print_install_result(res)
@@ -213,7 +227,11 @@ def _cmd_install(args: argparse.Namespace, ctx: _Ctx) -> int:
 
 
 def _cmd_uninstall(args: argparse.Namespace, ctx: _Ctx) -> int:
-    res = ctx.installer().uninstall(scope=args.scope, dry_run=args.dry_run)
+    try:
+        res = ctx.installer().uninstall(scope=args.scope, dry_run=args.dry_run)
+    except AmbiguousScopeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     prefix = "[DRY-RUN] " if res["dry_run"] else ""
     print(f"{prefix}Uninstall scope: {res['scope']}")
     _print_changes(res)
@@ -326,7 +344,8 @@ def _cmd_repomap(args: argparse.Namespace, ctx: _Ctx) -> int:
 
 
 def _cmd_run(args: argparse.Namespace, ctx: _Ctx) -> int:
-    cmd = [c for c in args.cmd if c != "--"] if args.cmd[:1] == ["--"] else list(args.cmd)
+    # Drop only the separator in front of the command; a later `--` belongs to it (`git diff -- a.py`).
+    cmd = list(args.cmd[1:]) if args.cmd[:1] == ["--"] else list(args.cmd)
     if not cmd:
         print("Usage: principal run -- <command...>", file=sys.stderr)
         return 2

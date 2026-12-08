@@ -28,7 +28,7 @@ Antigravity loads plugins from `~/.gemini/config/plugins/principal-engineer/` (o
 Codex requires one-time trust confirmation for local hooks; confirm the prompt in the Codex TUI. The Stop hook is written to `~/.codex/hooks.json`, but a live block has not been verified, so `principal status` labels Codex `Advisory`. For real enforcement run `principal verify --install-git-hook` in the project. Memory and skills work regardless.
 
 ## 8. Cleanly reverting everything
-Run `principal uninstall` (add `--scope project` if installed at project scope). Every original file modified by the installer was backed up once under `~/.principal/backups/` before first edit.
+Run `principal uninstall`. If both a global and a project install exist it asks you to choose `--scope global`, `--scope project` or `--scope all`. Every original file modified by the installer was backed up once under `~/.principal/backups/` before first edit.
 
 ## 9. `principal status` warns about a CLI version
 The adapter records the agent version it was tested against. A newer or older agent triggers a warning only; nothing is blocked. If an agent's config layout changed, run `principal install --dry-run` and check the plan before applying.

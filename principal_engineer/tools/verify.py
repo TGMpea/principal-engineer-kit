@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from principal_engineer.defaults import VERIFY_DEFAULTS, verify_flag
 from principal_engineer.tools.budgets import measure_token_report
 from principal_engineer.tools.installer import Installer
 
@@ -269,7 +270,7 @@ def check_unconfirmed_message(project_dir: Path, message: str) -> list[str]:
     ]
 
 
-DEFAULT_CARD_MIN_FILES = 3
+DEFAULT_CARD_MIN_FILES = VERIFY_DEFAULTS["card_required_min_files"]
 
 
 def check_session_scope(
@@ -646,13 +647,13 @@ def run_verify(
         feas = _check_feasibility(proj) + _check_unverified(proj)
         per_check["evidence"] = ev_errs + feas
         errors.extend(ev_errs)
-        if bool(((config or {}).get("verify") or {}).get("feasibility_required", False)):
+        if verify_flag(config, "feasibility_required"):
             errors.extend(feas)
         else:
             warnings.extend(feas)
         claims = _check_evidence_claims(proj, d_dir)
         per_check["evidence"] = per_check["evidence"] + claims
-        if bool(((config or {}).get("verify") or {}).get("evidence_claims_block", False)):
+        if verify_flag(config, "evidence_claims_block"):
             errors.extend(claims)
         else:
             warnings.extend(claims)
