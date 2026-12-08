@@ -20,6 +20,7 @@ Applies to every screen, page, component and style you write. These are rules, n
 ## Controls
 7. **No browser-default widgets.** Do not ship bare `<select>`, `<input type=date|color|range|file>`, `<datalist>`, or unstyled `<ul>/<ol>` as a UI list. Build custom components: a styled button + popover listbox for selects (with `role="listbox"`, arrow keys, Escape, focus return), styled cards or rows for lists, custom checkbox/radio/toggle.
 8. Custom controls must stay accessible: real `<button>`s, visible focus ring, keyboard operation, labels, adequate contrast.
+9. **Popovers start closed and close reliably.** Each panel, listbox or menu is hidden on load, only one is open at a time, and it closes on selection, outside click and Escape. Watch the cascade: a later rule such as `.list{display:grid}` silently overrides `.popover{display:none}`; hide with a selector that wins (`.popover:not(.open){display:none}` or the `hidden` attribute).
 
 ## Before saying done
-9. Open the page (or state that you could not) and check: no em dash, no banned gradient or icon, margins on a narrow and a wide viewport, no default-looking control. Report what you saw, not what you intended.
+10. Open the page (or state that you could not) and check: no em dash, no banned gradient or icon, margins on a narrow and a wide viewport, no default-looking control. Open and close every custom control: nothing is open on load, nothing stays open after a choice, no panel covers another field. Report what you saw, not what you intended.

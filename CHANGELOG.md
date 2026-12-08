@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Codex hook-trust note appears only when a hook command changed, not on any rewrite of `hooks.json`.
 
 ### Changed
+- `ui-design` skill: custom popovers must start closed, allow one open at a time and close on choice, outside click and Escape (with a note on CSS cascade overrides of `display:none`); the done check now opens and closes every custom control. Found in a demo run where a later `.option-list{display:grid}` kept two listboxes always open.
 - `plan_uninstall` no longer takes the unused `data_dir` argument.
 
 ## [0.2.5] - 2026-12-08
