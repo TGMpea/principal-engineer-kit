@@ -137,11 +137,17 @@ def render_codex_launcher(python_exe: str, data_dir: Path) -> str:
             return '"' + value.replace("%", "%%") + '"'
 
         cmd = " ".join(_q(p) for p in parts)
+        # DisableDelayedExpansion: a registry-enabled `!` expansion would eat `!` in paths.
+        # The previous code page is saved and restored so the inherited console is left as found.
         return (
             "@echo off\n"
+            "setlocal DisableDelayedExpansion\n"
+            "for /f \"tokens=2 delims=:.\" %%c in ('chcp') do set \"PE_OLDCP=%%c\"\n"
             "chcp 65001 >nul\n"
             f"{cmd} --agent codex --event %1 --data-dir {_q(str(data_dir))}\n"
-            "exit /b %ERRORLEVEL%\n"
+            "set \"PE_RC=%ERRORLEVEL%\"\n"
+            "if defined PE_OLDCP chcp %PE_OLDCP% >nul\n"
+            "exit /b %PE_RC%\n"
         )
     cmd = " ".join(shlex.quote(p) for p in parts)
     return (
@@ -155,8 +161,12 @@ def build_codex_launcher_command(data_dir: Path, event: str) -> str:
     path = str(codex_launcher_path(data_dir))
     if os.name == "nt":
         # Codex runs Windows hook commands through PowerShell: `&` calls a quoted path,
-        # single quotes stop `$` expansion.
-        return "& '" + path.replace("'", "''") + "' " + event
+        # single quotes stop `$` expansion. PowerShell also treats the curly quotes
+        # U+2018..U+201B as single quotes, so each one is doubled like `'`.
+        # `cmd.exe /d /c` skips the user's cmd AutoRun (conda, clink), whose stdout would
+        # corrupt the hook output.
+        quoted = "".join(ch * 2 if ch in "'‘’‚‛" else ch for ch in path)
+        return f"& cmd.exe /d /c '{quoted}' {event}"
     return f"sh {shlex.quote(path)} {event}"
 
 
@@ -273,7 +283,6 @@ class BaseAdapter(ABC):
         project_dir: Path,
         scope: str,
         env: Mapping[str, str] | None = None,
-        data_dir: Path | None = None,
     ) -> InstallPlan:
         """Produce pure uninstall operations without touching disk."""
 

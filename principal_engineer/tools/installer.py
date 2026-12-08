@@ -104,6 +104,30 @@ CODEX_TRUST_NOTE = (
 )
 
 
+def _read_lf(path: Path) -> str:
+    return normalize_lf(path.read_text(encoding="utf-8")) if path.exists() else ""
+
+
+def _hook_commands_from_text(text: str) -> list[tuple[str, str]]:
+    """Sorted (event, command) pairs of a Codex hooks.json text; [] when absent or unreadable."""
+    try:
+        data = json.loads(text.lstrip("﻿")) if text.strip() else {}
+    except ValueError:
+        return []
+    out: list[tuple[str, str]] = []
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    for event, groups in (hooks or {}).items() if isinstance(hooks, dict) else ():
+        for group in groups if isinstance(groups, list) else ():
+            for hook in (group.get("hooks") or []) if isinstance(group, dict) else ():
+                if isinstance(hook, dict) and "command" in hook:
+                    out.append((str(event), str(hook["command"])))
+    return sorted(out)
+
+
+def _hook_commands(path: Path) -> list[tuple[str, str]]:
+    return _hook_commands_from_text(_read_lf(path))
+
+
 def _parse_iso(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value))
@@ -452,8 +476,17 @@ class Installer:
                 if op.kind == "remove_file":
                     self._apply_remove_file(op, agent_name, manifest, changes, dry_run)
                     continue
+                is_codex_hooks = agent_name == "codex" and op.path.name == "hooks.json"
+                before = _hook_commands(op.path) if is_codex_hooks else None
                 changed = self._apply_file_op(op, agent_name, manifest, changes, dry_run)
-                if changed and agent_name == "codex" and op.path.name == "hooks.json":
+                if dry_run and changed and is_codex_hooks:
+                    after = _hook_commands_from_text(
+                        self._compute_install_text(op, _read_lf(op.path))
+                    )
+                else:
+                    after = _hook_commands(op.path) if is_codex_hooks else None
+                # Codex trust is tied to the hook command text, so only a command change needs re-trust.
+                if changed and is_codex_hooks and before != after:
                     codex_hooks_changed = _utc_iso()
                     if CODEX_TRUST_NOTE not in notes:
                         notes.append(CODEX_TRUST_NOTE)
@@ -507,7 +540,6 @@ class Installer:
                 project_dir=self.project_dir,
                 scope=effective_scope,
                 env=self.env,
-                data_dir=self.data_dir,
             )
 
             for cmd_op in plan.command_ops:

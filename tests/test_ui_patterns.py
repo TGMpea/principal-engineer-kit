@@ -63,6 +63,32 @@ class TestUiPatterns(unittest.TestCase):
     def test_principal_ignore_suppresses_native_control(self) -> None:
         self.assertEqual(_scan("a.html", "<select></select> <!-- principal-ignore -->\n"), [])
 
+    def _native(self, name: str, text: str) -> list[str]:
+        return [f for f in _scan(name, text) if "browser-default control" in f]
+
+    def test_data_type_attribute_is_not_the_type(self) -> None:
+        self.assertEqual(self._native("a.html", '<input data-type="date" type="text">\n'), [])
+
+    def test_arrow_function_attribute_before_type(self) -> None:
+        found = self._native("a.tsx", '<input onChange={e => setX(e)} type="date" />\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn("type=date", found[0])
+
+    def test_input_split_across_lines_reports_opening_line(self) -> None:
+        text = "<form>\n  <input\n    name=\"d\"\n    type=\"date\"\n  />\n</form>\n"
+        found = self._native("a.jsx", text)
+        self.assertEqual(len(found), 1)
+        self.assertIn("a.jsx:2 ", found[0])
+
+    def test_upper_case_select_in_html_only(self) -> None:
+        self.assertEqual(len(self._native("a.html", "<SELECT name=a>\n")), 1)
+        self.assertEqual(self._native("a.tsx", "<Select options={o} />\n"), [])
+
+    def test_controls_inside_comments_are_ignored(self) -> None:
+        self.assertEqual(self._native("a.html", "<!-- <select> old -->\n<p>x</p>\n"), [])
+        self.assertEqual(self._native("a.html", "<!--\n<input type=\"date\">\n-->\n"), [])
+        self.assertEqual(self._native("a.tsx", "{/* <select> */}\n"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

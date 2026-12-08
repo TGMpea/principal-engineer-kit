@@ -91,6 +91,32 @@ class TestCodexLauncher(unittest.TestCase):
             self.assertIn("agent=codex", log)
             self.assertIn("event=session_start", log)
 
+    @unittest.skipUnless(os.name == "nt", "cmd.exe launcher")
+    def test_windows_launcher_survives_quotes_bang_autorun_and_keeps_exit_code(self) -> None:
+        # Curly apostrophes are quote marks to PowerShell; `!` breaks under DelayedExpansion;
+        # cmd AutoRun output would corrupt hook stdout; the exit code (2 = block) must pass through.
+        shell = shutil.which("powershell") or shutil.which("pwsh")
+        if not shell:
+            self.skipTest("no PowerShell")
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "it’s ok! d‘x"
+            launcher = codex_launcher_path(data)
+            launcher.parent.mkdir(parents=True)
+            fake = Path(tmp) / "fake py!.cmd"
+            fake.write_text("@echo off\necho ran %*\nexit /b 2\n", encoding="utf-8")
+            launcher.write_text(render_codex_launcher(str(fake), data), encoding="utf-8")
+            command = build_codex_launcher_command(data, "stop")
+            env = dict(os.environ)
+            res = subprocess.run(
+                [shell, "-NoProfile", "-Command", command + "; exit $LASTEXITCODE"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=60, check=False, env=env,
+            )
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn("--event stop", res.stdout)
+            self.assertIn("/d /c", command)
+            self.assertIn("setlocal DisableDelayedExpansion", launcher.read_text(encoding="utf-8"))
+
     def test_second_update_with_new_python_keeps_hook_command(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -106,6 +132,23 @@ class TestCodexLauncher(unittest.TestCase):
             self.assertNotIn(CODEX_TRUST_NOTE, result["notes"])
             self.assertEqual(moved.load_manifest()["agents"]["codex"]["hooks_changed_at"], stamp)
             self.assertIn("/other/python", codex_launcher_path(data).read_text(encoding="utf-8"))
+
+    def test_rewrite_of_hooks_json_with_same_commands_gives_no_trust_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            home, proj, data = base / "home", base / "proj", base / "data"
+            (home / ".codex").mkdir(parents=True)
+            proj.mkdir()
+            inst = Installer(REPO, data_dir=data, home_dir=home, project_dir=proj, env={})
+            inst.install(config=_codex_only("project"), scope="project")
+            stamp = inst.load_manifest()["agents"]["codex"]["hooks_changed_at"]
+            hooks_path = proj / ".codex" / "hooks.json"
+            # Same hooks, different formatting: the installer rewrites the file, Codex trust is unaffected.
+            hooks_path.write_text(json.dumps(json.loads(hooks_path.read_text(encoding="utf-8"))),
+                                  encoding="utf-8")
+            result = inst.install(config=_codex_only("project"), scope="project")
+            self.assertNotIn(CODEX_TRUST_NOTE, result["notes"])
+            self.assertEqual(inst.load_manifest()["agents"]["codex"]["hooks_changed_at"], stamp)
 
     def test_uninstall_in_one_project_keeps_launcher_for_others(self) -> None:
         # Projects share one data dir, so the launcher is shared; uninstalling A must not break B's hooks.

@@ -308,10 +308,86 @@ _HSL_RE = re.compile(r"hsla?\(\s*(\d{1,3}(?:\.\d+)?)(?:deg)?[\s,]+(\d{1,3})%", r
 _GRADIENT_WINDOW = 4
 UI_MARKUP_EXTENSIONS = frozenset({".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte", ".astro"})
 _NATIVE_TAG_RE = re.compile(r"<(select|datalist)\b")
-_NATIVE_INPUT_RE = re.compile(
-    r"<input\b[^>]*?\btype\s*=\s*[\"']?(date|datetime-local|month|week|time|color|range|file)\b",
+_NATIVE_TAG_HTML_RE = re.compile(r"<(select|datalist)\b", re.IGNORECASE)
+_INPUT_OPEN_RE = re.compile(r"<input\b", re.IGNORECASE)
+_NATIVE_TYPE_RE = re.compile(
+    r"(?<![\w-])type\s*=\s*[{\s]*[\"'`]?(date|datetime-local|month|week|time|color|range|file)\b",
     re.IGNORECASE,
 )
+_MARKUP_COMMENT_RE = re.compile(r"<!--.*?-->|\{\s*/\*.*?\*/\s*\}", re.DOTALL)
+
+
+def _blank_keep_newlines(match: re.Match[str]) -> str:
+    return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
+
+
+def _tag_end(text: str, start: int) -> int:
+    """Index just past the `>` that closes the tag opened at `start`; quotes and `{...}` are skipped."""
+    depth = 0
+    quote = ""
+    i = start + 1
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif ch == ">" and depth == 0:
+            return i + 1
+        i += 1
+    return len(text)
+
+
+def _native_control_findings(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
+    """Browser-default form controls in markup. Scans contiguous line runs so a tag split over
+    lines is seen whole; comments are ignored; HTML tags are matched case-insensitively."""
+    is_html = Path(file_label).suffix.lower() in {".html", ".htm"}
+    tag_re = _NATIVE_TAG_HTML_RE if is_html else _NATIVE_TAG_RE
+    findings: list[str] = []
+    runs: list[list[tuple[int, str]]] = []
+    for line_no, text in indexed_lines:
+        if runs and runs[-1][-1][0] + 1 == line_no:
+            runs[-1].append((line_no, text))
+        else:
+            runs.append([(line_no, text)])
+    for run in runs:
+        starts: list[int] = []
+        parts: list[str] = []
+        pos = 0
+        for _n, text in run:
+            starts.append(pos)
+            parts.append(text)
+            pos += len(text) + 1
+        joined = _MARKUP_COMMENT_RE.sub(_blank_keep_newlines, "\n".join(parts))
+
+        def line_of(offset: int) -> tuple[int, str]:
+            idx = 0
+            for i, s in enumerate(starts):
+                if s <= offset:
+                    idx = i
+            return run[idx]
+
+        hits: list[tuple[int, str]] = []
+        for m in tag_re.finditer(joined):
+            hits.append((m.start(), m.group(1).lower()))
+        for m in _INPUT_OPEN_RE.finditer(joined):
+            tag = joined[m.start() : _tag_end(joined, m.start())]
+            t = _NATIVE_TYPE_RE.search(tag)
+            if t:
+                hits.append((m.start(), f"input type={t.group(1).lower()}"))
+        for offset, what in sorted(hits):
+            line_no, text = line_of(offset)
+            if _IGNORE_RE.search(text):
+                continue
+            findings.append(
+                f"patterns: {file_label}:{line_no} (browser-default control {what}, use a custom component)"
+            )
+    return findings
 
 
 def _is_purple_hex(token: str) -> bool:
@@ -366,20 +442,11 @@ def _gradient_text(indexed_lines: list[tuple[int, str]], pos: int) -> str:
 
 def _scan_ui_lines(file_label: str, indexed_lines: list[tuple[int, str]]) -> list[str]:
     findings: list[str] = []
-    markup = Path(file_label).suffix.lower() in UI_MARKUP_EXTENSIONS
+    if Path(file_label).suffix.lower() in UI_MARKUP_EXTENSIONS:
+        findings.extend(_native_control_findings(file_label, indexed_lines))
     for pos, (line_no, line) in enumerate(indexed_lines):
         if _IGNORE_RE.search(line):
             continue
-        if markup:
-            for m in _NATIVE_TAG_RE.finditer(line):
-                findings.append(
-                    f"patterns: {file_label}:{line_no} (browser-default control {m.group(1)}, use a custom component)"
-                )
-            for m in _NATIVE_INPUT_RE.finditer(line):
-                findings.append(
-                    f"patterns: {file_label}:{line_no} "
-                    f"(browser-default control input type={m.group(1).lower()}, use a custom component)"
-                )
         if _EM_DASH_RE.search(line):
             findings.append(f"patterns: {file_label}:{line_no} (em dash in UI file, use . , : or -)")
         if _SPARKLE_RE.search(line):
