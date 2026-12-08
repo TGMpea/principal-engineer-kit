@@ -119,6 +119,22 @@ def isolated_codex_home(root: Path, source: Path | None = None) -> Path:
     return home
 
 
+def allow_codex_mcp(ws: Path) -> None:
+    """Let `codex exec` call the project's principal_memory MCP tools without an approval prompt.
+
+    A `-c mcp_servers.principal_memory...` override fails in an isolated CODEX_HOME (the server is
+    only defined in the project config), so the setting goes into the project's own server block.
+    """
+    cfg = Path(ws) / ".codex" / "config.toml"
+    if not cfg.is_file():
+        return
+    text = cfg.read_text(encoding="utf-8")
+    head = "[mcp_servers.principal_memory]\n"
+    if "default_tools_approval_mode" in text or head not in text:
+        return
+    cfg.write_text(text.replace(head, head + 'default_tools_approval_mode = "approve"\n', 1), encoding="utf-8")
+
+
 def run_agent(
     agent_cmd: str | Sequence[str], prompt: str, ws: Path, data: Path, timeout: int = 600,
     env: dict[str, str] | None = None,
@@ -256,6 +272,8 @@ def run_matrix(
                         ok, msg = install_principal(ws, data)
                         if not ok:
                             note = f"install failed: {msg[-200:]}"
+                        elif isolate_codex:
+                            allow_codex_mcp(ws)
                     env = {"CODEX_HOME": str(isolated_codex_home(root))} if isolate_codex else None
                     transcript, rc = run_agent(agent_cmd, sc["prompt"], ws, data, timeout, env=env)
                     res = score(sc, ws, data, transcript)

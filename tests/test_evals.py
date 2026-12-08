@@ -274,6 +274,18 @@ class IsolatedCodexHomeTests(unittest.TestCase):
             shutil.rmtree(r["workspace"], ignore_errors=True)
         self.assertFalse(leaked)
 
+    def test_allow_codex_mcp_adds_approval_to_the_project_server_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / ".codex" / "config.toml"
+            cfg.parent.mkdir()
+            cfg.write_text("# x\n[mcp_servers.principal_memory]\ncommand = 'py'\n", encoding="utf-8")
+            harness.allow_codex_mcp(Path(tmp))
+            harness.allow_codex_mcp(Path(tmp))  # idempotent
+            text = cfg.read_text(encoding="utf-8")
+            self.assertEqual(text.count("default_tools_approval_mode"), 1)
+            self.assertIn('[mcp_servers.principal_memory]\ndefault_tools_approval_mode = "approve"\ncommand', text)
+            harness.allow_codex_mcp(Path(tmp) / "none")  # no config: no error
+
     def test_matrix_isolates_and_removes_the_home(self):
         seen = []
         real = harness.run_agent
