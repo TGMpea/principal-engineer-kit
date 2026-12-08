@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/f171ac5c-804c-41dd-8923-72ca7a7ef2f8
+
 <p align="center"><img src="docs/assets/logo-dark.png" width="140" alt="Principal Engineer logo"></p>
 
 # Principal Engineer
