@@ -12,6 +12,7 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("GitHub fine-grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
     ("Bearer token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
+    ("Credentials in URL", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^/\s:@]+:([^/\s@]{6,})@")),
     (
         "PEM private key",
         re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
@@ -19,7 +20,9 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "Credential assignment",
         re.compile(
-            r"(?i)\b(?:password|passwd|pwd|api[_-]?key|secret|access[_-]?token|auth[_-]?token|private[_-]?key)\b\s*[:=]\s*['\"]?([^\s'\"]{8,})['\"]?"
+            # The keyword may end a longer name (DB_PASSWORD, OPENAI_API_KEY) and be quoted (JSON).
+            r"(?i)(?<![A-Za-z])(?:password|passwd|pwd|api[_-]?key|secret|access[_-]?token|auth[_-]?token|private[_-]?key)"
+            r"['\"]?\s*[:=]\s*['\"]?([^\s'\",}]{8,})['\"]?"
         ),
     ),
 ]
@@ -35,7 +38,8 @@ _PLACEHOLDER_HINTS = {
     "<secret>",
 }
 
-_LONG_TOKEN_RE = re.compile(r"\b[A-Za-z0-9+/_-]{32,}=*\b")
+# No `/`: path and URL segments are checked one by one, so a long path is not one "token".
+_LONG_TOKEN_RE = re.compile(r"\b[A-Za-z0-9+_-]{32,}=*\b")
 
 
 class SecretRefusedError(ValueError):
@@ -64,6 +68,17 @@ def _is_high_entropy_token(token: str) -> bool:
     return _shannon_entropy(token) >= 4.2
 
 
+def _looks_like_secret_value(value: str) -> bool:
+    """A plain lowercase word is prose; a real value mixes character classes."""
+    classes = (
+        any(c.islower() for c in value),
+        any(c.isupper() for c in value),
+        any(c.isdigit() for c in value),
+        any(not c.isalnum() for c in value),
+    )
+    return sum(classes) >= 2
+
+
 def detect_secret(text: str) -> str | None:
     """Return a safe reason label if `text` appears to contain a secret, else None."""
     if not text:
@@ -73,9 +88,12 @@ def detect_secret(text: str) -> str | None:
         if not match:
             continue
         if match.lastindex:
-            captured = match.group(1).strip().lower()
-            if captured in _PLACEHOLDER_HINTS or captured.startswith("<"):
+            captured = match.group(1).strip()
+            low = captured.lower()
+            if low in _PLACEHOLDER_HINTS or low.startswith("<"):
                 continue
+            if label == "Credential assignment" and not _looks_like_secret_value(captured):
+                continue  # "Password: required for staging" is a setup fact, not a password
         return label
 
     for token in _LONG_TOKEN_RE.findall(text):

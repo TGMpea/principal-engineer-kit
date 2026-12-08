@@ -6,10 +6,11 @@ import contextlib
 import hashlib
 import json
 import sqlite3
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
+
+from principal_engineer.sqlite_util import open_db
 
 PROVIDER_ALLOW_RAW_CACHE: dict[str, bool] = {
     "duckduckgo": True,
@@ -29,7 +30,9 @@ def _iso(dt: datetime) -> str:
 
 def cache_key(kind: str, provider: str, target: str, extra: str = "") -> str:
     """Compute a deterministic SHA-256 key for a search query or URL."""
-    raw = f"{kind}:{provider}:{target.strip().lower()}:{extra.strip().lower()}"
+    # Search queries are case-insensitive; URL paths and query strings are not.
+    norm = target.strip() if kind == "read" else target.strip().lower()
+    raw = f"{kind}:{provider}:{norm}:{extra.strip().lower()}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -42,32 +45,8 @@ class ResearchCache:
         self.ttl_hours = max(1, int(ttl_hours))
         self._init_schema()
 
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        last_err: Exception | None = None
-        for attempt in range(5):
-            con: sqlite3.Connection | None = None
-            try:
-                con = sqlite3.connect(self.db_path, timeout=5.0)
-                con.row_factory = sqlite3.Row
-                con.execute("PRAGMA journal_mode=WAL;")
-                con.execute("PRAGMA synchronous=NORMAL;")
-                con.execute("PRAGMA busy_timeout=5000;")
-                yield con
-                con.commit()
-                return
-            except sqlite3.OperationalError as exc:
-                last_err = exc
-                if con is not None:
-                    con.rollback()
-                if "locked" in str(exc).lower() or "busy" in str(exc).lower():
-                    time.sleep(0.05 * (attempt + 1))
-                    continue
-                raise
-            finally:
-                if con is not None:
-                    con.close()
-        raise sqlite3.OperationalError(f"ResearchCache busy: {last_err}")
+    def _connect(self) -> contextlib.AbstractContextManager[sqlite3.Connection]:
+        return open_db(self.db_path)
 
     def _init_schema(self) -> None:
         with self._connect() as con:

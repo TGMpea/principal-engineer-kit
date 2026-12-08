@@ -76,7 +76,9 @@ class ClaudeCodeAdapter(BaseAdapter):
         else:
             cfg_dir = self._global_config_root(home_dir, env)
             rules_file = cfg_dir / "CLAUDE.md"
-            mcp_file = home_dir / ".claude.json"
+            # With CLAUDE_CONFIG_DIR set, Claude reads `.claude.json` from that dir, not from home.
+            override = self._env_path(env, "CLAUDE_CONFIG_DIR")
+            mcp_file = (override if override is not None else home_dir) / ".claude.json"
         return cfg_dir, rules_file, mcp_file
 
     def plan_install(
@@ -219,8 +221,16 @@ class ClaudeCodeAdapter(BaseAdapter):
             )
             claude_bin = shutil.which("claude")
             # Prefer Claude's own CLI when operating on the real live user home.
-            if claude_bin and home_dir == Path.home() and scope == "global":
+            if claude_bin and home_dir.resolve() == Path.home().resolve() and scope == "global":
                 for srv_name, srv_spec in mcp_specs.items():
+                    # `add-json` refuses an existing name, which would send every update to the
+                    # direct-file fallback; remove first (a no-op error when it is not registered).
+                    plan.command_ops.append(
+                        CommandOperation(
+                            args=(claude_bin, "mcp", "remove", "--scope", "user", srv_name),
+                            description=f"Unregister old {srv_name} before re-adding",
+                        )
+                    )
                     plan.command_ops.append(
                         CommandOperation(
                             args=(

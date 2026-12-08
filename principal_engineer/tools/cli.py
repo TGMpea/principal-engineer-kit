@@ -440,6 +440,12 @@ _COMMANDS = {
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Output carries memory text and paths in any language; a cp1252/cp1254 pipe would crash or garble it.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        except (AttributeError, ValueError, OSError):
+            continue
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     ctx = _Ctx(

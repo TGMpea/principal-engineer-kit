@@ -13,4 +13,4 @@
 | :--- | :--- | :--- | :--- |
 | Repomix (`--compress`) | MIT | Optional passthrough only | Checked in preflight (Dec 2026); offline repo map works via built-in `tools/repomap.py` without installing Repomix. |
 
-*(Every future adopted tool or snippet must be permissive — MIT, Apache-2.0, or BSD — and logged here before merging.)*
+*(Every future adopted tool or snippet must be permissive - MIT, Apache-2.0, or BSD - and logged here before merging.)*

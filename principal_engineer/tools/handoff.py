@@ -11,7 +11,7 @@ from principal_engineer.memory.store import MemoryStore
 from principal_engineer.tools.file_ops import atomic_write_text
 
 # Same lenient form as verify._STATUS_RE: template `- **Status:**` and plain `Status:`.
-_STATUS_RE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Status(?::\*\*|\*\*:|:)[ \t]*`?([^`\n*]+)`?")
+_STATUS_RE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Status(?::\*\*|\*\*:|:)[ \t]*([^\n]*)")
 
 
 def _parse_cards(cards_dir: Path) -> dict[str, list[str]]:
@@ -21,7 +21,8 @@ def _parse_cards(cards_dir: Path) -> dict[str, list[str]]:
     for card in sorted(cards_dir.glob("*.md")):
         text = card.read_text(encoding="utf-8", errors="replace")
         match = _STATUS_RE.search(text)
-        raw_status = match.group(1).strip().lower() if match else "pending"
+        raw_status = re.sub(r"[*`.,;:]", " ", match.group(1)).strip().lower() if match else "pending"
+        raw_status = raw_status or "pending"
         raw_status = re.sub(r"[\s-]+", "_", raw_status).split("_")
         # "in progress" / "in-progress" / "in_progress" all mean in_progress.
         joined = "_".join(raw_status[:2]) if raw_status[0] == "in" else raw_status[0]
@@ -54,15 +55,17 @@ def _git_changes(project_dir: Path) -> list[str]:
         return []
     try:
         res = subprocess.run(
-            ["git", "status", "--short"],
+            ["git", "-c", "core.quotePath=false", "status", "--short"],
             cwd=project_dir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             shell=False,
             check=False,
         )
-        if res.returncode != 0:
+        if res.returncode != 0 or not res.stdout:
             return []
         lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         return lines[:6]

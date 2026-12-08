@@ -67,13 +67,13 @@ def measure_token_report(
             failures.append(f"{rel} exceeds module_max_lines: {lines} > {module_max_lines}")
 
     index_path = proj / ".principal" / "plan" / "index.md"
-    index_lines = count_lines(index_path.read_text(encoding="utf-8")) if index_path.exists() else 0
+    index_lines = count_lines(index_path.read_text(encoding="utf-8", errors="replace")) if index_path.exists() else 0
     if index_lines > index_max_lines:
         failures.append(f"plan index.md exceeds cap: {index_lines} > {index_max_lines}")
 
     handoff_path = proj / ".principal" / "plan" / "handoff.md"
     handoff_lines = (
-        count_lines(handoff_path.read_text(encoding="utf-8")) if handoff_path.exists() else 0
+        count_lines(handoff_path.read_text(encoding="utf-8", errors="replace")) if handoff_path.exists() else 0
     )
     if handoff_lines > handoff_max_lines:
         failures.append(f"plan handoff.md exceeds cap: {handoff_lines} > {handoff_max_lines}")

@@ -15,7 +15,8 @@ ALL_CHECKS: tuple[str, ...] = ("budgets", "evidence", "patterns", "integrity")
 
 # Accept the skill template (`- **Status:** done`) and the plain forms agents actually write
 # (`Status: done`, `**Status**: done`); a strict-only regex silently skipped those cards.
-_STATUS_RE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Status(?::\*\*|\*\*:|:)[ \t]*`?([^`\n*]+)`?")
+_STATUS_RE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Status(?::\*\*|\*\*:|:)[ \t]*([^\n]*)")
+_FIELD_LINE_RE = re.compile(r"(?m)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?[A-Z][A-Za-z ]{0,30}(?::\*\*|\*\*:|:)")
 _EVIDENCE_HEADING_RE = re.compile(
     r"(?im)^(?:##+[ \t]+Evidence[ \t]*:?[ \t]*$|[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Evidence(?::\*\*|\*\*:|:)[ \t]*)"
 )
@@ -48,6 +49,32 @@ _DIFF_FILE_RE = re.compile(r"^\+\+\+\s+b/(.+)$")
 _DIFF_HUNK_RE = re.compile(r"^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@")
 
 
+def _card_status(text: str) -> str | None:
+    """First word of a card's Status value, lower-cased (`**done**`, `` `done` `` and `done.` all give
+    "done"); "" for an empty value; None when the card has no Status line."""
+    m = _STATUS_RE.search(text)
+    if not m:
+        return None
+    words = re.sub(r"[*`_.,;:]", " ", m.group(1)).split()
+    return words[0].lower() if words else ""
+
+
+def _evidence_section(text: str) -> str:
+    """Evidence text: a `## Evidence` heading runs to the next `##`; an inline `Evidence:` field runs
+    to the next `Field:` line (so `Evidence: TBD` followed by `Next Step:` stays a placeholder)."""
+    ev_m = _EVIDENCE_HEADING_RE.search(text)
+    if not ev_m:
+        return ""
+    after = text[ev_m.end():]
+    next_h = _NEXT_HEADING_RE.search(after)
+    section = after[: next_h.start()] if next_h else after
+    if not ev_m.group(0).lstrip().startswith("#"):
+        first, _, rest = section.partition("\n")
+        nxt = _FIELD_LINE_RE.search(rest)
+        section = first + "\n" + (rest[: nxt.start()] if nxt else rest)
+    return section
+
+
 def _check_evidence(project_dir: Path) -> list[str]:
     cards_dir = project_dir / ".principal" / "plan" / "cards"
     if not cards_dir.exists():
@@ -55,21 +82,13 @@ def _check_evidence(project_dir: Path) -> list[str]:
     errors: list[str] = []
     for card in sorted(cards_dir.glob("*.md")):
         text = card.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
-        status_m = _STATUS_RE.search(text)
-        if not status_m:
+        if _card_status(text) != "done":
             continue
-        first_word = status_m.group(1).strip().lower().split()[0]
-        if first_word != "done":
-            continue
-
-        ev_m = _EVIDENCE_HEADING_RE.search(text)
-        if not ev_m:
+        if not _EVIDENCE_HEADING_RE.search(text):
             errors.append(f"evidence: {card.name} is marked done but has no `## Evidence` section.")
             continue
 
-        after = text[ev_m.end():]
-        next_h = _NEXT_HEADING_RE.search(after)
-        section = after[: next_h.start()] if next_h else after
+        section = _evidence_section(text)
         body_lines = [ln.strip() for ln in section.splitlines() if ln.strip()]
         meaningful = [ln for ln in body_lines if not _PLACEHOLDER_EVIDENCE_RE.match(ln)]
         if not meaningful:
@@ -86,15 +105,6 @@ _COMMAND_HEADS = (
     "python", "python3", "py", "pytest", "pip", "pipx", "npm", "npx", "node", "yarn", "pnpm",
     "cargo", "go", "make", "dotnet", "mvn", "gradle", "principal", "git", "claude", "codex",
 )
-
-
-def _evidence_section(text: str) -> str:
-    ev_m = _EVIDENCE_HEADING_RE.search(text)
-    if not ev_m:
-        return ""
-    after = text[ev_m.end():]
-    next_h = _NEXT_HEADING_RE.search(after)
-    return after[: next_h.start()] if next_h else after
 
 
 def _looks_like_path(token: str) -> bool:
@@ -144,8 +154,7 @@ def _check_evidence_claims(project_dir: Path, data_dir: Path | None = None) -> l
     problems: list[str] = []
     for card in sorted(cards_dir.glob("*.md")):
         text = card.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
-        status_m = _STATUS_RE.search(text)
-        if not status_m or status_m.group(1).strip().lower().split()[0] != "done":
+        if _card_status(text) != "done":
             continue
         for token in (t.strip() for t in _BACKTICK_RE.findall(_evidence_section(text))):
             if _looks_like_path(token):
@@ -154,7 +163,7 @@ def _check_evidence_claims(project_dir: Path, data_dir: Path | None = None) -> l
                     problems.append(f"evidence-claims: {card.name} cites `{token}` but it does not exist.")
             elif ran is not None and token.split()[0].lower() in _COMMAND_HEADS and " " in token:
                 want = _norm_cmd(token)
-                if not any(want in c or c in want for c in ran):
+                if not any(want in c for c in ran):
                     problems.append(
                         f"evidence-claims: {card.name} cites command `{token}` but no such command was recorded."
                     )
@@ -177,8 +186,8 @@ def _check_feasibility(project_dir: Path, *, reason: str = "") -> list[str]:
     if cards_dir.exists():
         for card in sorted(cards_dir.glob("*.md")):
             text = card.read_text(encoding="utf-8", errors="replace")
-            m = _STATUS_RE.search(text)
-            if m and m.group(1).strip().lower().split()[0] not in _INACTIVE_STATUSES:
+            status = _card_status(text)
+            if status and status not in _INACTIVE_STATUSES:
                 active.append(card.name)
     if not active and not reason:
         return []
@@ -190,8 +199,7 @@ def _check_feasibility(project_dir: Path, *, reason: str = "") -> list[str]:
     missing = []
     placeholder = []
     for label in FEASIBILITY_FIELDS:
-        m = re.search(rf"(?im)^[\s>*_-]*{re.escape(label)}\s*:\s*(.*)$", body)
-        value = m.group(1).strip(" *_`") if m else ""
+        value = _feasibility_value(body, label)
         if not value:
             missing.append(label)
         elif label in FEASIBILITY_SUBSTANTIVE and _PLACEHOLDER_FIELD_RE.match(value):
@@ -208,7 +216,7 @@ def _check_feasibility(project_dir: Path, *, reason: str = "") -> list[str]:
 
 
 def _feasibility_value(body: str, label: str) -> str:
-    m = re.search(rf"(?im)^[\s>*_-]*{re.escape(label)}\s*:\s*(.*)$", body)
+    m = re.search(rf"(?im)^[ \t>*_-]*{re.escape(label)}[ \t*_]*:[ \t]*(.*)$", body)
     return m.group(1).strip(" *_`") if m else ""
 
 
@@ -235,7 +243,8 @@ def _check_unverified(project_dir: Path) -> list[str]:
 
 _HEDGE_RE = re.compile(
     r"(?i)\b(?:(?:could|can|did|was|were|am|is)(?:\s+not|n['’]t)|cannot|unable to|not able to|"
-    r"(?:not|n['’]t)\s+(?:sure|certain))\b[^.\n]{0,40}\b(?:confirm|verif(?:y|ied)|find|check|sure|certain|exists?)\b"
+    r"(?:not|n['’]t)\s+(?:sure|certain))\b[^.;:\n]{0,40}\b(?:confirm|verif(?:y|ied)|find(?!\s+(?:any|other|more|no)\b)"
+    r"|check|sure|certain|exists?)\b"
     r"|\bunverified\b|\bunconfirmed\b"
     r"|do[ğg]rulayamad[ıi]m|do[ğg]rulanamad[ıi]|teyit edemedim|emin de[ğg]ilim"
 )
@@ -251,7 +260,7 @@ def check_unconfirmed_message(project_dir: Path, message: str) -> list[str]:
         return []
     note = project_dir / ".principal" / "plan" / "feasibility.md"
     body = note.read_text(encoding="utf-8", errors="replace") if note.exists() else ""
-    if re.search(r"(?im)^[\s>*_-]*Unverified\s*:\s*\S", body):
+    if _feasibility_value(body, "Unverified"):
         return []
     return [
         "feasibility: your final message says something could not be confirmed, but .principal/plan/feasibility.md "
@@ -486,7 +495,8 @@ def _git_added_lines(project_dir: Path) -> dict[str, list[tuple[int, str]]]:
     if not (project_dir / ".git").exists():
         return {}
     collected: dict[str, list[tuple[int, str]]] = {}
-    for diff_args in (["git", "diff", "--unified=1"], ["git", "diff", "--cached", "--unified=1"]):
+    git = ["git", "-c", "core.quotePath=false"]
+    for diff_args in (git + ["diff", "--unified=1"], git + ["diff", "--cached", "--unified=1"]):
         try:
             res = subprocess.run(
                 diff_args,
@@ -507,9 +517,9 @@ def _git_added_lines(project_dir: Path) -> dict[str, list[tuple[int, str]]]:
         cur_file: str | None = None
         cur_line = 0
         for raw in res.stdout.splitlines():
-            fm = _DIFF_FILE_RE.match(raw)
-            if fm:
-                cur_file = fm.group(1).strip()
+            if raw.startswith("+++ "):
+                fm = _DIFF_FILE_RE.match(raw)
+                cur_file = fm.group(1).strip() if fm else None
                 continue
             hm = _DIFF_HUNK_RE.match(raw)
             if hm:
@@ -522,7 +532,28 @@ def _git_added_lines(project_dir: Path) -> dict[str, list[tuple[int, str]]]:
                 cur_line += 1
             elif not raw.startswith("-"):
                 cur_line += 1
+    for rel in _untracked_files(project_dir):
+        try:
+            lines = (project_dir / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        collected.setdefault(rel, []).extend(enumerate(lines, start=1))
     return collected
+
+
+def _untracked_files(project_dir: Path) -> list[str]:
+    """New files the agent created but did not `git add`: a diff never shows them."""
+    try:
+        res = subprocess.run(
+            ["git", "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z"],
+            cwd=project_dir, capture_output=True, timeout=5, shell=False, check=False,
+        )
+    except OSError:
+        return []
+    if res.returncode != 0:
+        return []
+    names = res.stdout.decode("utf-8", errors="replace").split("\0")
+    return [n for n in names if n and (project_dir / n).is_file() and (project_dir / n).stat().st_size < 1_000_000]
 
 
 def _check_patterns(project_dir: Path, files: Sequence[str | Path] | None = None) -> list[str]:

@@ -4,12 +4,14 @@
 
 **Status:** `v0.2.6`. Windows, macOS and Linux. Python 3.10+, standard library only.
 
+**In short:** run one install line (below), then use Claude Code, Codex or Antigravity as usual. The agent now writes a short plan before big tasks, stops and asks when something cannot be confirmed, remembers project facts between chats, and is blocked from saying "done" without evidence. Codex users trust the hooks once with `/hooks`.
+
 ## Why this exists
 
 - **Stop goldfish memory:** Decisions, setup facts, and pitfalls live in one local SQLite store (`~/.principal/memory.db`) shared across all installed agents, with only a tiny core loaded at startup.
 - **Keep context cheap:** Plans split into small task cards plus one overwritten handoff note; hooks and scripts handle saving, repo mapping, and log trimming at near-zero LLM token cost.
 - **Prove, don't claim:** A fast `principal verify` check blocks incomplete or unverified "done" claims wherever the agent supports lifecycle hooks. It checks that the evidence a task card cites exists (files, and commands the agent actually ran), that `feasibility.md` holds real values, and that a session editing three or more files has a task card. An API or fact the agent could not confirm goes into `feasibility.md` as `Unverified:`, and Stop stays blocked until a `Decision:` line records your answer. A final message that admits something went unconfirmed without such a line is blocked too.
-- **Less generic UI:** a `ui-design` skill bans em dashes, purple gradients and four-point-star "AI" icons, asks for page margins, buttons kept with their content, and custom selects and lists instead of browser defaults. `principal verify` also warns on em dashes, purple gradients, sparkle icons and browser-default controls in HTML/CSS/JSX/Vue/Svelte diffs (`# principal-ignore` style comments suppress a line).
+- **Less generic UI:** a `ui-design` skill bans em dashes, purple gradients and four-point-star "AI" icons, asks for page margins, buttons kept with their content, and custom selects and lists instead of browser defaults (which must start closed and close on choice, outside click and Escape; the agent opens and closes each one before saying done). `principal verify` also warns on em dashes, purple gradients, sparkle icons and browser-default controls in HTML/CSS/JSX/Vue/Svelte diffs (`# principal-ignore` style comments suppress a line).
 - **Small tasks stay light:** about one file with nothing unconfirmed needs no card, handoff or memory call.
 - **Local-first & offline:** Memory, planning, repo mapping, verification, and the local control panel run 100% offline with zero external Python packages. Web research is optional and disabled by default.
 
@@ -121,7 +123,7 @@ Global flags `--data-dir` and `--project-dir` override `~/.principal` and the wo
 - `principal verify` checks structure and diffs, not whether code is correct.
 - Web research is off by default. The DuckDuckGo provider can return nothing when it blocks automated requests (the tool then says so); Brave, Tavily or Exa with an API key is more reliable.
 - The final-message check needs the Stop payload to carry the message (seen on Claude Code and Codex, not checked on Antigravity) and matches phrases, so an honest "I could not run X" can cost one extra feasibility line.
-- Python is still required. Both install paths (pipx and the private venv) were run on Windows only, not on a clean machine or on macOS and Linux by hand (CI covers all three systems).
+- Python is still required. The one-line installer was checked live on Windows (`install.ps1`); `install.sh` has not been run on macOS or Linux by hand yet. The pipx and private-venv paths were also run on Windows only (CI runs the test suite on all three systems).
 
 ## How it works
 

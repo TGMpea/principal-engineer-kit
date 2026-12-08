@@ -8,11 +8,11 @@ This file records 3–5 real-project tasks measured **before** enabling Principa
 
 | # | Anonymized Task Type | Agent Used | Approx. Tokens / Effort | Re-asked Known Facts (Count) | Wrong Assumptions (Count) | Notes |
 | :- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | *Pending owner task 1* | — | — | — | — | — |
-| 2 | *Pending owner task 2* | — | — | — | — | — |
-| 3 | *Pending owner task 3* | — | — | — | — | — |
-| 4 | *Optional task 4* | — | — | — | — | — |
-| 5 | *Optional task 5* | — | — | — | — | — |
+| 1 | *Pending owner task 1* | - | - | - | - | - |
+| 2 | *Pending owner task 2* | - | - | - | - | - |
+| 3 | *Pending owner task 3* | - | - | - | - | - |
+| 4 | *Optional task 4* | - | - | - | - | - |
+| 5 | *Optional task 5* | - | - | - | - | - |
 
 ## Comparison Targets (Evaluated After M1 and M4)
 

@@ -5,13 +5,13 @@ from __future__ import annotations
 import contextlib
 import re
 import sqlite3
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from principal_engineer.memory.secrets import SecretRefusedError, detect_secret
+from principal_engineer.sqlite_util import open_db
 
 VALID_CATEGORIES = (
     "setup_fact",
@@ -28,7 +28,8 @@ SNIPPET_MAX_CHARS = 120
 SEARCH_HARD_CAP = 5
 
 _SPACE_RE = re.compile(r"\s+")
-_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
+# \w is Unicode-aware, so "über" stays one token (FTS5 unicode61 folds case and diacritics).
+_FTS_TOKEN_RE = re.compile(r"\w+")
 
 
 _URL_RE = re.compile(r"https?://([^/\s)>\]\"']+)[^\s)>\]\"']*", re.IGNORECASE)
@@ -74,6 +75,11 @@ def _build_fts_query(query: str) -> str:
     return " ".join(f'"{t}"' for t in tokens[:8])
 
 
+def _register_fold(con: sqlite3.Connection) -> None:
+    """`pe_fold(x)`: Unicode case folding for the substring fallback (SQLite LOWER is ASCII-only)."""
+    con.create_function("pe_fold", 1, lambda s: (s or "").casefold(), deterministic=True)
+
+
 class MemoryStore:
     """Thread/process-safe local SQLite store shared across all coding agents."""
 
@@ -84,32 +90,8 @@ class MemoryStore:
         self.fts5_enabled = False
         self._init_schema()
 
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        last_err: Exception | None = None
-        for attempt in range(5):
-            con: sqlite3.Connection | None = None
-            try:
-                con = sqlite3.connect(self.db_path, timeout=5.0)
-                con.row_factory = sqlite3.Row
-                con.execute("PRAGMA journal_mode=WAL;")
-                con.execute("PRAGMA synchronous=NORMAL;")
-                con.execute("PRAGMA busy_timeout=5000;")
-                yield con
-                con.commit()
-                return
-            except sqlite3.OperationalError as exc:
-                last_err = exc
-                if con is not None:
-                    con.rollback()
-                if "locked" in str(exc).lower() or "busy" in str(exc).lower():
-                    time.sleep(0.05 * (attempt + 1))
-                    continue
-                raise
-            finally:
-                if con is not None:
-                    con.close()
-        raise sqlite3.OperationalError(f"SQLite busy after retries: {last_err}")
+    def _connect(self) -> contextlib.AbstractContextManager[sqlite3.Connection]:
+        return open_db(self.db_path, setup=_register_fold)
 
     def _init_schema(self) -> None:
         with self._connect() as con:
@@ -419,9 +401,11 @@ class MemoryStore:
                         rows = con.execute(sql, [*params, fts_q.replace('" "', '" OR "'), capped_limit]).fetchall()
 
             if clean_query and not rows:
-                like_val = f"%{clean_query.lower()}%"
+                # Substring match with Unicode case folding; instr() has no LIKE wildcards to escape.
+                like_val = clean_query.casefold()
                 like_where = list(where_clauses) + [
-                    "(LOWER(i.title) LIKE ? OR LOWER(i.body) LIKE ? OR LOWER(i.tags) LIKE ?)"
+                    "(instr(pe_fold(i.title), ?) > 0 OR instr(pe_fold(i.body), ?) > 0 "
+                    "OR instr(pe_fold(i.tags), ?) > 0)"
                 ]
                 sql = (
                     f"SELECT i.* FROM items i "

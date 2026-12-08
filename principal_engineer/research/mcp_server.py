@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from principal_engineer.mcp_stdio import error_response, params_of, serve_lines
 from principal_engineer.research.cache import ResearchCache, cache_key
 from principal_engineer.research.providers import HttpCaller, load_api_key, search_provider
 from principal_engineer.research.reader import FetcherFn, fetch_clean_page, validate_public_url
@@ -93,6 +94,8 @@ class ResearchMCPServer:
                 f"Research request cap reached ({used}/{self.max_requests_per_task}) for task '{task_id}'."
             )
 
+        # Counted before the call, so failing or timed-out requests also use up the task's cap.
+        self.cache.record_request(task_id, self.provider, "search", key[:12])
         api_key = load_api_key(self.data_dir, self.provider)
         results = search_provider(
             clean_q,
@@ -102,7 +105,6 @@ class ResearchMCPServer:
             preferred_sources=self.preferred_sources,
             http_call=self.http_call,
         )
-        self.cache.record_request(task_id, self.provider, "search", key[:12])
         if not results:
             # Never cache an empty answer: a blocked or changed page would otherwise look
             # like "no results" for the whole TTL.
@@ -133,17 +135,17 @@ class ResearchMCPServer:
                 f"Research request cap reached ({used}/{self.max_requests_per_task}) for task '{task_id}'."
             )
 
+        self.cache.record_request(task_id, "reader", "read", key[:12])
         page = fetch_clean_page(
             safe_url, focus_query=focus_query, fetcher=self.page_fetcher
         )
-        self.cache.record_request(task_id, "reader", "read", key[:12])
         self.cache.put(key, "read", "reader", page)
         return {"cached": False, **page}
 
     def handle_message(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         method = msg.get("method")
         req_id = msg.get("id")
-        params = msg.get("params") or {}
+        params = params_of(msg)
 
         if req_id is None:
             return None
@@ -162,6 +164,8 @@ class ResearchMCPServer:
         if method == "tools/list":
             return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOL_SCHEMAS}}
         if method == "tools/call":
+            if params is None:
+                return error_response(req_id, -32602, "Invalid params: expected an object")
             return self._handle_tool_call(req_id, params)
         return {
             "jsonrpc": "2.0",
@@ -172,6 +176,8 @@ class ResearchMCPServer:
     def _handle_tool_call(self, req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
         name = params.get("name")
         args = params.get("arguments") or {}
+        if not isinstance(args, dict):
+            return error_response(req_id, -32602, "Invalid params: arguments must be an object")
         try:
             if name == "web_search":
                 out = self.web_search(
@@ -218,26 +224,7 @@ class ResearchMCPServer:
 
 def serve_stdio(data_dir: Path) -> int:
     server = ResearchMCPServer(data_dir)
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError as exc:
-            sys.stdout.write(
-                json.dumps(
-                    {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
-                )
-                + "\n"
-            )
-            sys.stdout.flush()
-            continue
-        resp = server.handle_message(msg)
-        if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
-    return 0
+    return serve_lines(server.handle_message, "principal-research")
 
 
 def main(argv: list[str] | None = None) -> int:

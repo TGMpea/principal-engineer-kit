@@ -324,6 +324,8 @@ class Installer:
                 return True, f"Executed: {cmd_op.description}"
         except OSError:
             pass
+        if cmd_op.fallback_file_op is None:
+            return False, f"Skipped (command did not succeed): {cmd_op.description}"
         return False, f"CLI fallback triggered for: {cmd_op.description}"
 
     def _environment_notes(self) -> list[str]:

@@ -138,7 +138,7 @@ def remove_json_keys(
     """Remove keys starting with `key_prefix` under `section_key`."""
     if not existing_text.strip():
         return "{}\n"
-    data = json.loads(existing_text)
+    data = json.loads(existing_text.lstrip("﻿"))  # Notepad / PowerShell 5.1 add a BOM
     if not isinstance(data, dict):
         return existing_text
     section = data.get(section_key)

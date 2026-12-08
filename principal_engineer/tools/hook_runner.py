@@ -30,7 +30,14 @@ from principal_engineer.tools.verify import (
 def _read_stdin_payload() -> dict[str, Any]:
     if sys.stdin is None or sys.stdin.isatty():
         return {}
-    raw = sys.stdin.read().lstrip("\ufeff").strip()
+    # Read bytes and decode as UTF-8: Python before 3.15 on Windows would use the ANSI code page,
+    # turning a non-ASCII cwd into mojibake so the project is never found.
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is not None:
+        raw = buffer.read().decode("utf-8", errors="replace")
+    else:
+        raw = sys.stdin.read()
+    raw = raw.lstrip("\ufeff").strip()
     if not raw:
         return {}
     try:
@@ -75,7 +82,13 @@ def normalize_hook_payload(agent: str, event: str, payload: dict[str, Any]) -> d
 
 
 def _load_runtime_config(data_dir: Path) -> dict[str, Any]:
+    """Same resolution as `principal verify`: <data_dir>/config.json, else the packaged example.
+
+    Plugin installs never write config.json, and an empty dict would silently loosen Stop checks.
+    """
     cfg_path = data_dir / "config.json"
+    if not cfg_path.exists():
+        cfg_path = _PACKAGE_ROOT / "config.example.json"
     if not cfg_path.exists():
         return {}
     try:

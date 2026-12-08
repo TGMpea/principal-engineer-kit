@@ -88,12 +88,24 @@ class TestHandoffContent(unittest.TestCase):
             self.assertIn("# Handoff Note", _handoff(proj))
 
 
+def _feasibility(proj: Path) -> None:
+    """An active card needs a filled feasibility note (the packaged config requires it)."""
+    plan = proj / ".principal" / "plan"
+    plan.mkdir(parents=True, exist_ok=True)
+    (plan / "feasibility.md").write_text(
+        "Goal: ship the task\nAssumptions: none\nRiskiest assumption: the API exists\n"
+        "Stop condition: tests pass\nSize: small\n",
+        encoding="utf-8",
+    )
+
+
 class TestPlanCycle(unittest.TestCase):
     def test_full_cycle_stop_then_session_start(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "data"
             proj = Path(tmp) / "demo-proj"
             _card(proj, "001-task.md", "in_progress")
+            _feasibility(proj)
 
             code, _ = handle_hook_event("claude-code", "stop", {"cwd": str(proj)}, data)
             self.assertEqual(code, 0)
@@ -185,6 +197,7 @@ class TestSubprocessCycle(unittest.TestCase):
             proj = Path(tmp) / "proje ağaç ü"
             data = Path(tmp) / "data dir"
             _card(proj, "001-görev.md", "in_progress")
+            _feasibility(proj)
             r = self._run("stop", proj, data, {"cwd": str(proj)})
             self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
             self.assertIn("001-görev.md", _handoff(proj))

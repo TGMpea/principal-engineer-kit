@@ -23,3 +23,9 @@ Thumbs.db
 build/
 dist/
 *.egg-info/
+
+# Never commit credentials or local agent settings
+.env
+.env.*
+.pypirc
+.claude/settings.local.json

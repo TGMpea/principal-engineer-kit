@@ -26,7 +26,8 @@ from principal_engineer.adapters.base import (
 
 
 def _toml_string(val: str) -> str:
-    return json.dumps(val)
+    # ensure_ascii=False: JSON escapes characters outside the BMP as surrogate pairs, which TOML rejects.
+    return json.dumps(val, ensure_ascii=False)
 
 
 def _codex_hook_command(event: str, data_dir: Path) -> str:

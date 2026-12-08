@@ -14,7 +14,7 @@ Before writing code, document the target agent's current paths and capabilities 
 
 Create `principal_engineer/adapters/<agent_name>.py` and subclass `BaseAdapter`:
 
-1. **Metadata:** Set `name`, `tested_version`, `doc_verified_date`, and `enforcement_mode` (`"Hook-enforced"` or `"Advisory"` — never overclaim enforcement).
+1. **Metadata:** Set `name`, `tested_version`, `doc_verified_date`, and `enforcement_mode` (`"Hook-enforced"` or `"Advisory"` - never overclaim enforcement).
 2. **`detect(home_dir, project_dir, env)`:** Check standard config directories, environment overrides, and `shutil.which(...)`. Return `AdapterStatus(..., present=False)` cleanly when absent.
 3. **`plan_install(...)`:** Return an `InstallPlan` of pure `FileOperation` and optional `CommandOperation` objects:
    - Use `kind="marked_block"` for instruction files or TOML configs so existing user text is never overwritten.

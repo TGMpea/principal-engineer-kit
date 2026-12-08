@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from principal_engineer.mcp_stdio import error_response, params_of, serve_lines
 from principal_engineer.memory.core import CoreMemoryManager
 from principal_engineer.memory.secrets import SecretRefusedError
 from principal_engineer.memory.store import VALID_CATEGORIES, MemoryStore
@@ -23,7 +24,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Search keywords"},
-                "project": {"type": "string", "description": "Optional project slug"},
+                "project": {"type": "string", "description": "Optional project slug; defaults to the current project (always plus _global)"},
                 "category": {
                     "type": "string",
                     "enum": list(VALID_CATEGORIES),
@@ -95,7 +96,7 @@ class MemoryMCPServer:
         """Process one JSON-RPC message; return response dict or None for notifications."""
         method = msg.get("method")
         req_id = msg.get("id")
-        params = msg.get("params") or {}
+        params = params_of(msg)
 
         if req_id is None:
             # Notifications (e.g. notifications/initialized) produce no response.
@@ -123,6 +124,8 @@ class MemoryMCPServer:
             }
 
         if method == "tools/call":
+            if params is None:
+                return error_response(req_id, -32602, "Invalid params: expected an object")
             return self._handle_tool_call(req_id, params)
 
         return {
@@ -134,12 +137,15 @@ class MemoryMCPServer:
     def _handle_tool_call(self, req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
         name = params.get("name")
         args = params.get("arguments") or {}
+        if not isinstance(args, dict):
+            return error_response(req_id, -32602, "Invalid params: arguments must be an object")
 
         try:
             if name == "mem_search":
                 results = self.store.search(
                     query=str(args.get("query", "")),
-                    project=args.get("project"),
+                    # Same default as mem_add: the current project plus `_global`, never other projects.
+                    project=str(args.get("project") or self.default_project),
                     category=args.get("category"),
                     limit=int(args.get("limit", 5)),
                 )
@@ -206,27 +212,7 @@ def serve_stdio(data_dir: Path, project_dir: Path | None = None) -> int:
     """Run blocking newline-delimited JSON-RPC loop over stdin/stdout."""
     default_project = project_dir.name if project_dir is not None else None
     server = MemoryMCPServer(data_dir, default_project=default_project)
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError as exc:
-            err_resp = {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32700, "message": f"Parse error: {exc}"},
-            }
-            sys.stdout.write(json.dumps(err_resp) + "\n")
-            sys.stdout.flush()
-            continue
-
-        resp = server.handle_message(msg)
-        if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
-    return 0
+    return serve_lines(server.handle_message, "principal-memory")
 
 
 def main(argv: list[str] | None = None) -> int:

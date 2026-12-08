@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import socket
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -17,30 +18,68 @@ _WS_RE = re.compile(r"[ \t]+")
 FetcherFn = Callable[[str, int], str]
 
 
+_NUMERIC_HOST_RE = re.compile(r"^[0-9a-fx.]+$", re.IGNORECASE)
+
+
+def _literal_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """IP for a literal host, including legacy IPv4 forms (`127.1`, `2130706433`, `0177.0.0.1`)."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        if not _NUMERIC_HOST_RE.match(host):
+            return None  # an ordinary host name
+    if _NUMERIC_HOST_RE.match(host):
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return None
+    return None
+
+
+def _check_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, host: str) -> None:
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    # is_global excludes private, loopback, link-local, CGNAT (100.64/10) and reserved ranges.
+    if not ip.is_global or ip.is_multicast:
+        raise ValueError(f"Blocked non-public IP address: {host}")
+
+
 def validate_public_url(url: str) -> str:
-    """Validate URL is public http(s) and not localhost or private/link-local IP."""
+    """Validate URL is public http(s) and not localhost or private/link-local IP (literal check)."""
     parsed = urllib.parse.urlparse((url or "").strip())
     if parsed.scheme not in {"http", "https"}:
         raise ValueError(f"Unsupported URL scheme '{parsed.scheme}'; only http/https allowed.")
-    host = (parsed.hostname or "").strip().lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host:
         raise ValueError("URL must include a hostname.")
-    if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+    if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".localhost", ".internal")):
         raise ValueError(f"Blocked local hostname: {host}")
-    try:
-        ip = ipaddress.ip_address(host)
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_reserved
-            or ip.is_multicast
-        ):
-            raise ValueError(f"Blocked non-public IP address: {host}")
-    except ValueError as exc:
-        if str(exc).startswith("Blocked"):
-            raise
+    ip = _literal_ip(host)
+    if ip is not None:
+        _check_public_ip(ip, host)
     return parsed.geturl()
+
+
+def resolve_public(url: str) -> None:
+    """Resolve the host and refuse if any address is not public (names like localtest.me, 10.x DNS)."""
+    host = (urllib.parse.urlparse(url).hostname or "").rstrip(".")
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except socket.gaierror as exc:
+        raise ValueError(f"Cannot resolve host: {host}") from exc
+    for info in infos:
+        addr = str(info[4][0]).split("%", 1)[0]
+        _check_public_ip(ipaddress.ip_address(addr), host)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Every redirect target gets the same checks as the first URL."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        safe = validate_public_url(newurl)
+        resolve_public(safe)
+        return super().redirect_request(req, fp, code, msg, headers, safe)
 
 
 class _MarkdownHTMLParser(HTMLParser):
@@ -144,11 +183,15 @@ def html_to_clean_markdown(
 
 
 def _default_fetcher(url: str, timeout: int) -> str:
+    # Resolved addresses are checked before connecting and on every redirect. A DNS answer that
+    # changes between this check and the connect (rebinding) is not covered; research is opt-in.
+    resolve_public(url)
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "PrincipalEngineerBot/0.1 (local-first; stdlib)"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(_SafeRedirectHandler)
+    with opener.open(req, timeout=timeout) as resp:
         charset = resp.headers.get_content_charset() or "utf-8"
         return resp.read(2_000_000).decode(charset, errors="replace")
 

@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+- Control panel: memory items and file names are HTML-escaped before display (a memory entry written by a prompt-injected agent could run script in the panel and use its token).
+- `mem_search` without `project` now searches the current project plus `_global`, not every project.
+- Research reader: hosts are resolved and every address must be public; redirects are re-checked; `localhost.`, `*.localhost`, CGNAT and legacy IPv4 forms (`127.1`, `2130706433`) are refused. A DNS answer that changes between check and connect is still not covered (research is off by default).
+- Secret filter catches `DB_PASSWORD=...`, `OPENAI_API_KEY=...`, JSON `"password": "..."` and credentials in URLs, and no longer refuses long file paths, URLs or "Password: required".
+
+### Fixed
+- MCP servers answer malformed JSON-RPC lines (`[]`, non-object params) with an error instead of exiting, and use UTF-8 stdio on every Python version.
+- Hooks decode stdin as UTF-8 (non-ASCII project paths were not found on Python 3.10-3.14 on Windows); the CLI prints UTF-8.
+- Stop hook uses the packaged config when `<data_dir>/config.json` is missing (plugin installs), matching `principal verify`; `feasibility_required` was silently off there.
+- `verify`: `Status: **done**` and empty Status lines no longer crash the Stop hook; an empty `Goal:` (or `Decision:`) no longer takes its value from the next line; inline `Evidence: TBD` followed by another field fails; a short recorded command (`ls`) no longer "covers" a cited one; untracked new files and non-ASCII file names are scanned; "I didn't find any other callers" no longer counts as an unconfirmed claim.
+- Memory search finds non-ASCII words (`über`) and treats `%` and `_` literally; SQLite lock errors no longer raise "generator didn't stop after throw()".
+- Research cache keys keep URL case; failed research requests count toward the per-task cap.
+- Handoff and budgets tolerate non-UTF-8 files and non-ASCII git paths.
+- Claude Code global install removes and re-adds its MCP servers through `claude mcp` (re-adding failed and fell back to editing `~/.claude.json`); with `CLAUDE_CONFIG_DIR` set, the fallback writes that dir's `.claude.json`.
+- Uninstall accepts a BOM in JSON files; Codex `config.toml` accepts paths with characters outside the BMP.
+- The one-line installers refuse to install unattended without a terminal unless `--yes` or `--dry-run` is given.
+
+### Changed
+- Em dashes removed from docs and the control panel.
+- `CONTRIBUTING.md` lists every file a new adapter or skill touches; `config.example.json` includes `unconfirmed_message_block`.
+
 ### Added
 - One-line installers: `install.ps1` (Windows, `irm ... | iex`) and `install.sh` (macOS/Linux, `curl ... | sh`). They find Python 3.10+, install pipx for the user if missing, install or upgrade principal-engineer and run `principal install`, which previews and asks before writing. `PRINCIPAL_INSTALL_ARGS` passes flags (for example `--scope project`).
 

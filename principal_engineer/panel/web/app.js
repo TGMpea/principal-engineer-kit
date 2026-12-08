@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Principal Engineer Control Panel — Custom Controls & Motion Engine
+   Principal Engineer Control Panel - Custom Controls & Motion Engine
    ========================================================================== */
 
 (() => {
@@ -92,6 +92,11 @@
       desc: "Turn off all capabilities on every agent",
     },
   ];
+
+  // Every server value placed in innerHTML goes through esc(): memory items and file names can
+  // carry text an agent wrote, so they must never be parsed as markup.
+  const esc = (value) =>
+    String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 
   const CHECK_SVG =
     '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.3L4.9 9L9.8 3.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -490,7 +495,7 @@
       trigger.type = "button";
       trigger.className = "dropdown-trigger";
       trigger.setAttribute("aria-expanded", "false");
-      trigger.innerHTML = `<span class="trigger-label blur-swap"><span class="blur-swap-text">${formatAgentSummary(selected)}</span></span>${CHEVRON_SVG}`;
+      trigger.innerHTML = `<span class="trigger-label blur-swap"><span class="blur-swap-text">${esc(formatAgentSummary(selected))}</span></span>${CHEVRON_SVG}`;
       trigger.querySelector(".trigger-label").dataset.currentText = formatAgentSummary(selected);
 
       trigger.addEventListener("click", (evt) => {
@@ -517,9 +522,9 @@
         optBtn.innerHTML = `
           <span class="option-left">
             <span class="custom-check">${CHECK_SVG}</span>
-            <span>${AGENT_META[ag]?.label || ag}</span>
+            <span>${esc(AGENT_META[ag]?.label || ag)}</span>
           </span>
-          <span class="option-meta">${badge} · ${det}</span>
+          <span class="option-meta">${esc(badge)} · ${esc(det)}</span>
         `;
 
         optBtn.addEventListener("click", (evt) => {
@@ -563,7 +568,7 @@
         const chip = document.createElement("span");
         chip.className = "agent-chip" + (selected.includes(ag) ? " is-on" : "");
         chip.dataset.agent = ag;
-        chip.innerHTML = `<span class="agent-chip-dot"></span><span>${AGENT_META[ag]?.label || ag} · ${info.enforcement_mode || "Advisory"}</span>`;
+        chip.innerHTML = `<span class="agent-chip-dot"></span><span>${esc(AGENT_META[ag]?.label || ag)} · ${esc(info.enforcement_mode || "Advisory")}</span>`;
         chipWrap.appendChild(chip);
       });
 
@@ -732,7 +737,7 @@
         const item = document.createElement("div");
         item.className = "diff-item";
         const fileName = String(c.target || "").split(/[\\/]/).pop();
-        item.innerHTML = `<span>[${c.agent}] ${c.action}</span><span>${fileName}</span>`;
+        item.innerHTML = `<span>[${esc(c.agent)}] ${esc(c.action)}</span><span>${esc(fileName)}</span>`;
         list.appendChild(item);
       });
       if (changes.length > 14) {
@@ -856,9 +861,9 @@
       const badges = document.createElement("div");
       badges.className = "memory-badges";
       badges.innerHTML = `
-        <span class="mini-pill">${item.category || "fact"}</span>
-        <span class="mini-pill">${item.project || "_global"}</span>
-        <span class="mini-pill">#${item.id || ""}</span>
+        <span class="mini-pill">${esc(item.category || "fact")}</span>
+        <span class="mini-pill">${esc(item.project || "_global")}</span>
+        <span class="mini-pill">#${esc(item.id || "")}</span>
       `;
 
       left.appendChild(title);
@@ -974,7 +979,7 @@
       btn.className = "dropdown-option" + (prov === appState.provider ? " is-selected" : "");
       btn.dataset.provider = prov;
       btn.innerHTML = `
-        <span class="option-left"><span>${label}</span></span>
+        <span class="option-left"><span>${esc(label)}</span></span>
         <span class="option-meta">${prov === "duckduckgo" ? "Keyless" : "API key"}</span>
       `;
 
@@ -1106,7 +1111,7 @@
     Object.entries(keyPresence || {}).forEach(([prov, isSet]) => {
       const chip = document.createElement("span");
       chip.className = "agent-chip" + (isSet ? " is-on" : "");
-      chip.innerHTML = `<span class="agent-chip-dot"></span><span>${PROVIDER_LABELS[prov] || prov}: ${isSet ? "Set" : "Unset"}</span>`;
+      chip.innerHTML = `<span class="agent-chip-dot"></span><span>${esc(PROVIDER_LABELS[prov] || prov)}: ${isSet ? "Set" : "Unset"}</span>`;
       strip.appendChild(chip);
     });
   }
@@ -1135,8 +1140,8 @@
     const status = appState.raw?.status || {};
     const res = appState.raw?.research_stats || {};
     const rows = [
-      ["Data directory", status.data_dir || "—"],
-      ["Python runtime", `${status.python_executable || "—"} (${status.python_detail || ""})`],
+      ["Data directory", status.data_dir || "-"],
+      ["Python runtime", `${status.python_executable || "-"} (${status.python_detail || ""})`],
       ["SQLite FTS5", status.fts5_enabled ? "Enabled" : "Disabled"],
       ["Drift files", String((status.drift_files || []).length)],
       [
@@ -1149,7 +1154,7 @@
     rows.forEach(([k, v]) => {
       const row = document.createElement("div");
       row.className = "status-row";
-      row.innerHTML = `<span class="status-key">${k}</span><span class="status-val"></span>`;
+      row.innerHTML = `<span class="status-key">${esc(k)}</span><span class="status-val"></span>`;
       row.querySelector(".status-val").textContent = v;
       grid.appendChild(row);
     });

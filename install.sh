@@ -56,7 +56,11 @@ step "Running principal install (it shows the changes and asks before writing)"
 if ( : </dev/tty ) 2>/dev/null; then
     "$PRINCIPAL" install ${PRINCIPAL_INSTALL_ARGS:-} </dev/tty
 else
-    "$PRINCIPAL" install ${PRINCIPAL_INSTALL_ARGS:-}
+    # No terminal to ask on (CI, Docker): only go on when the caller said so explicitly.
+    case " ${PRINCIPAL_INSTALL_ARGS:-} " in
+        *" --yes "*|*" -y "*|*" --dry-run "*) "$PRINCIPAL" install ${PRINCIPAL_INSTALL_ARGS:-} ;;
+        *) die "no terminal to ask for confirmation; set PRINCIPAL_INSTALL_ARGS=\"--yes\" (or \"--dry-run\") to run unattended." ;;
+    esac
 fi
 
 echo ""

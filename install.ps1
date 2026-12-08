@@ -76,6 +76,10 @@ if (-not (Test-Path $principal)) { Stop-Install "principal.exe not found in $bin
 Write-Step "Running principal install (it shows the changes and asks before writing)"
 $extra = @()
 if ($env:PRINCIPAL_INSTALL_ARGS) { $extra = $env:PRINCIPAL_INSTALL_ARGS -split "\s+" | Where-Object { $_ } }
+if ([Console]::IsInputRedirected -and -not ($extra | Where-Object { $_ -in @("--yes", "-y", "--dry-run") })) {
+    # `principal install` only asks when it has a console; never write configs unasked.
+    Stop-Install "no console to ask for confirmation; set `$env:PRINCIPAL_INSTALL_ARGS = '--yes' (or '--dry-run') to run unattended."
+}
 & $principal install @extra
 if ($LASTEXITCODE -ne 0) { Stop-Install "principal install failed" }
 
