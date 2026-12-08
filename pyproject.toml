@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "principal-engineer"
-version = "0.2.8"
+version = "0.2.9"
 description = "Make AI coding agents work like a real engineer: shared memory, plan persistence, verification, feasibility gate."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,7 +24,7 @@ classifiers = [
 keywords = ["ai", "agents", "claude-code", "codex", "antigravity", "mcp", "memory"]
 
 [project.urls]
-Homepage = "https://github.com/TGMpea/principal-engineer-kit"
+Homepage = "https://github.com/thfallentwo/principal-engineer-kit"
 
 [project.scripts]
 principal = "principal_engineer.tools.cli:main"

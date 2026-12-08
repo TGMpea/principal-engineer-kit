@@ -1,6 +1,6 @@
 # principal-engineer installer for Windows PowerShell 5.1+ and PowerShell 7.
 #
-#   irm https://raw.githubusercontent.com/TGMpea/principal-engineer-kit/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/thfallentwo/principal-engineer-kit/main/install.ps1 | iex
 #
 # What it does: finds Python 3.10+, installs pipx for the current user if missing, installs or
 # upgrades principal-engineer with pipx, then runs `principal install`, which lists every file it

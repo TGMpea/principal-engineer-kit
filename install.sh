@@ -1,7 +1,7 @@
 #!/bin/sh
 # principal-engineer installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/TGMpea/principal-engineer-kit/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/thfallentwo/principal-engineer-kit/main/install.sh | sh
 #
 # What it does: finds Python 3.10+, uses pipx (installs it for the current user if it can),
 # installs or upgrades principal-engineer, then runs `principal install`, which lists every file

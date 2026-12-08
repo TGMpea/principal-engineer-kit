@@ -8,7 +8,7 @@ https://github.com/user-attachments/assets/f171ac5c-804c-41dd-8923-72ca7a7ef2f8
 
 > Make AI coding agents work like a real engineer: remember decisions across sessions, resume plans without context bloat, verify before claiming done, and check feasibility before burning tokens.
 
-**Status:** `v0.2.8`. Windows, macOS and Linux. Python 3.10+, standard library only.
+**Status:** `v0.2.9`. Windows, macOS and Linux. Python 3.10+, standard library only.
 
 **In short:** run one install line (below), then use Claude Code, Codex or Antigravity as usual. The agent now writes a short plan before big tasks, stops and asks when something cannot be confirmed, remembers project facts between chats, and is blocked from saying "done" without evidence. Codex users trust the hooks once with `/hooks`.
 
@@ -38,13 +38,13 @@ One line. It installs pipx if needed, installs principal-engineer, then `princip
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/TGMpea/principal-engineer-kit/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/thfallentwo/principal-engineer-kit/main/install.ps1 | iex
 ```
 
 macOS / Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TGMpea/principal-engineer-kit/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/thfallentwo/principal-engineer-kit/main/install.sh | sh
 ```
 
 For one project instead of globally, set `PRINCIPAL_INSTALL_ARGS="--scope project"` first (PowerShell: `$env:PRINCIPAL_INSTALL_ARGS = "--scope project"`) and run the line inside that project. Read the scripts first if you like: [install.ps1](install.ps1), [install.sh](install.sh).
@@ -59,7 +59,7 @@ principal install
 From a clone instead:
 
 ```bash
-git clone https://github.com/TGMpea/principal-engineer-kit && cd principal-engineer-kit
+git clone https://github.com/thfallentwo/principal-engineer-kit && cd principal-engineer-kit
 python install.py          # pipx if present, else a private venv in ~/.principal/venv; then runs `principal install`
 # or
 pipx install .             # then: principal install
@@ -79,7 +79,7 @@ principal uninstall           # revert everything (--scope global|project|all)
 ### Claude Code only: plugin install
 
 ```text
-/plugin marketplace add TGMpea/principal-engineer-kit
+/plugin marketplace add thfallentwo/principal-engineer-kit
 /plugin install principal-engineer@principal-engineer
 ```
 

@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-08
+
 ### Changed
+- The repository moved to `thfallentwo/principal-engineer-kit` (GitHub redirects the old `TGMpea` address). Install lines, `git clone`, the marketplace command and the PyPI homepage use the new address; the README has the logo.
 - The discipline skill has a new rule: before using a method, class, file or API the prompt names, check that it exists in the code, and if it does not, say so and ask instead of writing code that calls it (a clean Codex eval showed an agent wiring a call to a method that did not exist).
 
 ## [0.2.8] - 2026-12-08
