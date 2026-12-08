@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-08
+
 ### Added
 - `verify patterns` warns on browser-default form controls in UI markup (HTML, JSX/TSX, Vue, Svelte, Astro): `<select>`, `<datalist>` and `<input type=date|datetime-local|month|week|time|color|range|file>`. Components such as `<Select>` and CSS files are not flagged; a `principal-ignore` comment suppresses a line (for example a hidden native select kept for accessibility).
 

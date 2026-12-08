@@ -13,7 +13,7 @@ from principal_engineer.memory.secrets import SecretRefusedError
 from principal_engineer.memory.store import VALID_CATEGORIES, MemoryStore
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "principal-memory", "version": "0.2.4"}
+SERVER_INFO = {"name": "principal-memory", "version": "0.2.5"}
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
