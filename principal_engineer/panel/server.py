@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -27,8 +28,12 @@ _CONTENT_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".ico": "image/x-icon",
     ".json": "application/json; charset=utf-8",
 }
+
+_STATIC_FILES = ("/styles.css", "/app.js", "/logo.png", "/favicon.ico")
+_ICON_RE = re.compile(r"/icon-(16|32|48|64|128|256)\.png")
 
 
 class PanelHTTPServer(ThreadingHTTPServer):
@@ -168,7 +173,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._serve_static("index.html")
             return
-        if path in ("/styles.css", "/app.js", "/logo.png"):
+        if path in _STATIC_FILES or _ICON_RE.fullmatch(path):
             self._serve_static(path.lstrip("/"))
             return
 
