@@ -171,6 +171,31 @@ class TestPanelServer(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=2)
 
+    def test_logo_is_served_and_used_in_the_header_and_favicon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "home" / ".claude").mkdir(parents=True)
+            (base / "proj").mkdir()
+            ctrl = PanelController(
+                PKG_ROOT, data_dir=base / "data", home_dir=base / "home", project_dir=base / "proj", env={}
+            )
+            server = create_panel_server(ctrl, scope="global", host="127.0.0.1", port=0)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+            thread.start()
+            try:
+                base_url = server.url.rstrip("/")
+                with urllib.request.urlopen(f"{base_url}/logo.png", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.headers.get_content_type(), "image/png")
+                    self.assertEqual(resp.read(4), b"\x89PNG")
+                _status, html = self._request(f"{base_url}/")
+                self.assertIn('rel="icon"', html)
+                self.assertIn('class="brand-logo"', html)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
     def test_static_assets_csrf_and_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

@@ -164,6 +164,14 @@ body {
   text-align: center;
 }
 
+.brand-logo {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 10px;
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.5));
+}
+
 .brand-title {
   margin: 0;
   font-size: 28px;

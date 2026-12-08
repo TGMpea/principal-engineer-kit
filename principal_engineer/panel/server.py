@@ -26,6 +26,7 @@ _CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
     ".json": "application/json; charset=utf-8",
 }
 
@@ -167,7 +168,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._serve_static("index.html")
             return
-        if path in ("/styles.css", "/app.js"):
+        if path in ("/styles.css", "/app.js", "/logo.png"):
             self._serve_static(path.lstrip("/"))
             return
 

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- The control panel shows the project logo above its title and uses it as the page icon (`/logo.png` is served from `panel/web/`).
+
 ## [0.2.9] - 2026-12-08
 
 ### Changed
