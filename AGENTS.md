@@ -20,7 +20,7 @@ Guidance for coding agents (Codex, Claude Code, Antigravity and others) working 
 python -m unittest discover -s tests -v                 # full suite (CI: 3 OS x py3.10/3.12)
 python -m unittest tests.test_verify -v                 # one module
 python -m unittest tests.test_verify.<Class>.<test> -v  # one test
-python tests/evals/run_evals.py list                    # agent-compliance evals (see "Working task list" B6/C9); `run` spends real agent tokens
+python tests/evals/run_evals.py list                    # agent-compliance evals; `run` spends real agent tokens
 python scripts/smoke_install.py                         # e2e: temp venv + temp project install/uninstall (also in CI)
 python -m principal_engineer.tools.plugin_sync          # regenerate skills/ after editing features/ (a test checks it)
 claude plugin validate .                                # validate the Claude plugin manifests
