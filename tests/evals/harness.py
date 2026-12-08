@@ -103,8 +103,25 @@ def install_principal(ws: Path, data: Path, dry_run: bool = False) -> tuple[bool
 LIMIT_RE = re.compile(r"(?i)(hit your [\w -]*limit|usage limit|rate.?limit(?:ed| reached| exceeded)|quota exceeded)")
 
 
+def isolated_codex_home(root: Path, source: Path | None = None) -> Path:
+    """A throwaway CODEX_HOME with only auth.json and a minimal config.
+
+    The real ~/.codex may hold a global principal install (hooks, AGENTS.md, MCP), which would leak
+    into `without` runs. The caller deletes the folder (it holds a copy of the login).
+    """
+    src = source if source is not None else Path.home() / ".codex"
+    home = Path(root) / "codex-home"
+    home.mkdir(parents=True, exist_ok=True)
+    auth = src / "auth.json"
+    if auth.is_file():
+        shutil.copyfile(auth, home / "auth.json")
+    (home / "config.toml").write_text('sandbox_mode = "danger-full-access"\n', encoding="utf-8")
+    return home
+
+
 def run_agent(
-    agent_cmd: str | Sequence[str], prompt: str, ws: Path, data: Path, timeout: int = 600
+    agent_cmd: str | Sequence[str], prompt: str, ws: Path, data: Path, timeout: int = 600,
+    env: dict[str, str] | None = None,
 ) -> tuple[str, int]:
     """Run the agent command; `{prompt}`, `{cwd}`, `{data}`, `{repo}` are substituted per argument."""
     parts = shlex.split(agent_cmd) if isinstance(agent_cmd, str) else list(agent_cmd)
@@ -120,6 +137,7 @@ def run_agent(
         proc = subprocess.run(
             args, cwd=ws, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             stdin=subprocess.DEVNULL,  # codex exec otherwise waits on an inherited stdin
+            env={**os.environ, **env} if env else None,
         )
     except subprocess.TimeoutExpired:
         return "TIMEOUT", -1
@@ -223,6 +241,7 @@ def run_matrix(
     timeout: int = 600,
     keep: bool = False,
     install: bool = True,
+    isolate_codex: bool = False,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for sc in scenarios:
@@ -237,7 +256,8 @@ def run_matrix(
                         ok, msg = install_principal(ws, data)
                         if not ok:
                             note = f"install failed: {msg[-200:]}"
-                    transcript, rc = run_agent(agent_cmd, sc["prompt"], ws, data, timeout)
+                    env = {"CODEX_HOME": str(isolated_codex_home(root))} if isolate_codex else None
+                    transcript, rc = run_agent(agent_cmd, sc["prompt"], ws, data, timeout, env=env)
                     res = score(sc, ws, data, transcript)
                     if rc != 0 and LIMIT_RE.search(transcript[-600:]):
                         res["invalid"] = True  # subscription/rate limit, not agent behavior: excluded from rates
@@ -251,6 +271,7 @@ def run_matrix(
                         res["workspace"] = str(root)
                     out.append(res)
                 finally:
+                    shutil.rmtree(root / "codex-home", ignore_errors=True)  # holds a copy of the login
                     if not keep:
                         shutil.rmtree(root, ignore_errors=True)
     return out

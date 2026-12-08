@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--timeout", type=int, default=600)
     r.add_argument("--keep", action="store_true", help="Keep temp workspaces for inspection.")
     r.add_argument("--no-install", action="store_true", help="Skip `principal install` in 'with' mode.")
+    r.add_argument("--isolate-codex-home", action="store_true", help="Run each agent with a throwaway CODEX_HOME (auth only), so a global ~/.codex install cannot leak in.")
     r.add_argument("--out", help="Write full JSON results here.")
 
     pr = sub.add_parser("prepare", help="Create a workspace for one scenario and print its prompt.")
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     modes = harness.MODES if args.mode == "both" else (args.mode,)
     results = harness.run_matrix(
         scenarios, modes, max(1, args.runs), args.agent_cmd,
-        timeout=args.timeout, keep=args.keep, install=not args.no_install,
+        timeout=args.timeout, keep=args.keep, install=not args.no_install, isolate_codex=args.isolate_codex_home,
     )
     summary = harness.summarize(results)
     print(harness.format_summary(summary))

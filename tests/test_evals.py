@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -221,6 +222,74 @@ class TestEvalHarness(unittest.TestCase):
                 capture_output=True, text=True, encoding="utf-8",
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+class IsolatedCodexHomeTests(unittest.TestCase):
+    def test_keeps_only_auth_and_a_minimal_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            src.mkdir()
+            (src / "auth.json").write_text('{"k": 1}', encoding="utf-8")
+            (src / "hooks.json").write_text("{}", encoding="utf-8")
+            (src / "AGENTS.md").write_text("rules", encoding="utf-8")
+            (src / "config.toml").write_text('[mcp_servers.x]\ncommand = "y"\n', encoding="utf-8")
+            home = harness.isolated_codex_home(Path(tmp) / "work", source=src)
+            self.assertEqual(sorted(p.name for p in home.iterdir()), ["auth.json", "config.toml"])
+            self.assertEqual((home / "auth.json").read_text(encoding="utf-8"), '{"k": 1}')
+            cfg = (home / "config.toml").read_text(encoding="utf-8")
+            self.assertNotIn("mcp_servers", cfg)
+            self.assertNotIn("hooks", cfg)
+
+    def test_missing_auth_still_makes_a_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = harness.isolated_codex_home(Path(tmp) / "work", source=Path(tmp) / "nope")
+            self.assertEqual([p.name for p in home.iterdir()], ["config.toml"])
+
+    def test_run_agent_passes_env_to_the_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, rc = harness.run_agent(
+                [sys.executable, "-c", "import os;print(os.environ['CODEX_HOME'])"], "p", Path(tmp), Path(tmp),
+                timeout=60, env={"CODEX_HOME": "X-HOME"},
+            )
+            self.assertEqual(rc, 0)
+            self.assertIn("X-HOME", out)
+
+    def test_matrix_removes_the_home_even_when_keeping_workspaces(self):
+        homes = []
+        real = harness.run_agent
+
+        def spy(cmd, prompt, ws, data, timeout=600, env=None):
+            homes.append(Path(env["CODEX_HOME"]))
+            return "", 0
+
+        harness.run_agent = spy
+        try:
+            res = harness.run_matrix(
+                harness.load_scenarios(["small-task-no-ceremony"]), ["without"], 1, "x", keep=True, isolate_codex=True
+            )
+        finally:
+            harness.run_agent = real
+        leaked = homes[0].exists()
+        for r in res:
+            shutil.rmtree(r["workspace"], ignore_errors=True)
+        self.assertFalse(leaked)
+
+    def test_matrix_isolates_and_removes_the_home(self):
+        seen = []
+        real = harness.run_agent
+
+        def spy(cmd, prompt, ws, data, timeout=600, env=None):
+            seen.append(Path(env["CODEX_HOME"]) if env else None)
+            self.assertTrue(env and Path(env["CODEX_HOME"]).is_dir())
+            return "", 0
+
+        harness.run_agent = spy
+        try:
+            harness.run_matrix(harness.load_scenarios(["small-task-no-ceremony"]), ["without"], 1, "x", isolate_codex=True)
+        finally:
+            harness.run_agent = real
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(seen[0].exists())
 
 
 if __name__ == "__main__":
