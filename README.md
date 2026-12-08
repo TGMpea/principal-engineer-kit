@@ -25,6 +25,24 @@
 
 Requirements: **Python 3.10+**, no third-party packages.
 
+One line. It installs pipx if needed, installs principal-engineer, then `principal install` shows every file it will change and asks before writing. No administrator rights.
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/TGMpea/principal-engineer-kit/main/install.ps1 | iex
+```
+
+macOS / Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TGMpea/principal-engineer-kit/main/install.sh | sh
+```
+
+For one project instead of globally, set `PRINCIPAL_INSTALL_ARGS="--scope project"` first (PowerShell: `$env:PRINCIPAL_INSTALL_ARGS = "--scope project"`) and run the line inside that project. Read the scripts first if you like: [install.ps1](install.ps1), [install.sh](install.sh).
+
+By hand:
+
 ```bash
 pipx install principal-engineer   # or: pip install principal-engineer
 principal install

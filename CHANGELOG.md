@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- One-line installers: `install.ps1` (Windows, `irm ... | iex`) and `install.sh` (macOS/Linux, `curl ... | sh`). They find Python 3.10+, install pipx for the user if missing, install or upgrade principal-engineer and run `principal install`, which previews and asks before writing. `PRINCIPAL_INSTALL_ARGS` passes flags (for example `--scope project`).
+
 ## [0.2.6] - 2026-12-08
 
 Includes everything in 0.2.5, which was built but never published to PyPI. Codex users upgrading from 0.2.4 or earlier trust the hooks in `/hooks` once more (the hook command changed).
